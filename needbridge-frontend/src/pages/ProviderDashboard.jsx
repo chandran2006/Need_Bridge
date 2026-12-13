@@ -226,7 +226,7 @@ export const ProviderDashboard = () => {
           {filteredResources.map((resource) => (
             <Card key={resource.id} className="hover:bg-slate-50 transition-colors">
               <div className="flex items-start justify-between">
-                <div className="flex-1">
+                <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-3 mb-2">
                     <h3 className="font-semibold text-slate-800">{resource.itemName}</h3>
                     <Badge variant="primary">{t(`category.${resource.category}`, { defaultValue: resource.category })}</Badge>
@@ -420,7 +420,7 @@ export const ProviderDashboard = () => {
       </Modal>
 
       {/* Notifications */}
-      <div className="fixed bottom-4 right-4 w-80 bg-white rounded-xl shadow-lg border border-slate-200 overflow-hidden">
+      <div className="hidden lg:block fixed bottom-4 right-4 w-80 bg-white rounded-xl shadow-lg border border-slate-200 overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
           <h3 className="font-medium text-slate-700">{t('common.notifications')}</h3>
           <Badge variant="primary">{unreadCount}</Badge>

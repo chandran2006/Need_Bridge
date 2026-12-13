@@ -291,8 +291,8 @@ export const RequesterDashboard = () => {
         <div className="space-y-4">
           {filteredRequests.map((request) => (
             <Card key={request.id} hover className="cursor-pointer" onClick={() => { setSelectedRequest(request); setShowRequestDetail(true); }}>
-              <div className="flex items-start justify-between">
-                <div className="flex-1">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-3 mb-2">
                     <h3 className="font-semibold text-slate-800 truncate">{request.title}</h3>
                     <StatusBadge status={request.status} />
@@ -635,7 +635,7 @@ export const RequesterDashboard = () => {
       />
 
       {/* Notifications Sidebar */}
-      <div className="fixed bottom-4 right-4 w-80 bg-white rounded-xl shadow-lg border border-slate-200 overflow-hidden">
+      <div className="hidden lg:block fixed bottom-4 right-4 w-80 bg-white rounded-xl shadow-lg border border-slate-200 overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
           <h3 className="font-medium text-slate-700">{t('common.notifications')}</h3>
           <Badge variant="primary">{unreadCount}</Badge>

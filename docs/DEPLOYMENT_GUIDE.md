@@ -26,7 +26,12 @@ A successful build produces `dist/index.html` and bundled assets.
 ### Environment variables
 
 - `VITE_API_BASE_URL`
+- `VITE_WS_URL` (the STOMP/SockJS endpoint, for example `https://needbridge-api.onrender.com/ws`)
 - `VITE_AI_BASE_URL`
+- `VITE_SHOW_DEMO_LOGIN` (`false` hides the demo buttons; default is shown)
+
+`VITE_WS_URL` must use `wss://` when the page is served over HTTPS. If it is
+not set, the app uses `${VITE_API_BASE_URL}/ws`.
 
 ### Production API base URL
 
@@ -70,7 +75,40 @@ The backend Dockerfile must be verified against the deployed Java runtime.
 - `ADMIN_SECRET_KEY`
 - `AI_SERVICE_URL`
 - `FRONTEND_URL`
-- `SERVER_PORT`
+- `SERVER_PORT` (Render sets `PORT`; the backend reads both)
+- `CORS_ALLOWED_ORIGIN_PATTERNS` (comma separated; defaults include localhost and `https://*.vercel.app`)
+
+### Demo accounts
+
+Demo accounts are seeded only when the operator opts in. Existing accounts are
+never changed unless demo seeding is on.
+
+- `SEED_DEMO_USERS=true` creates `demo.requester`, `demo.provider`,
+  `demo.volunteer` and `demo.admin` (and refreshes their password from the
+  environment on each start).
+- `SEED_DEMO_ADMIN=true` with `DEMO_ADMIN_USERNAME` / `DEMO_ADMIN_PASSWORD`
+  creates one administrator.
+- Optional overrides: `DEMO_REQUESTER_USERNAME`, `DEMO_REQUESTER_PASSWORD`,
+  `DEMO_PROVIDER_USERNAME`, `DEMO_PROVIDER_PASSWORD`,
+  `DEMO_VOLUNTEER_USERNAME`, `DEMO_VOLUNTEER_PASSWORD`.
+
+Turn demo seeding off for a real deployment (`SEED_DEMO_USERS=false`, the
+default) and unset the demo passwords.
+
+### WebSocket in production
+
+- The STOMP endpoint is `/ws` (SockJS). Render serves WebSockets on the same
+  port, so no extra proxy is needed.
+- The frontend must use `wss://` for `VITE_WS_URL`.
+- The backend authorizes every SUBSCRIBE frame in `WebSocketAuthHandler`, so a
+  user can read only their own topics, their role topics, and (for admins) the
+  admin topic.
+- The STOMP broker is in memory. With more than one backend instance, events
+  published on one instance do not reach clients on another. A shared broker
+  (for example RabbitMQ with the STOMP relay) is required before scaling out.
+  This has not been implemented or tested.
+- Load balancers must allow WebSocket upgrades and long idle connections;
+  heartbeats are sent every 10 seconds.
 
 ### Render notes
 

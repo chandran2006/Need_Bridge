@@ -521,7 +521,6 @@ export const AdminDashboard = () => {
                 )},
               ]}
               data={requests}
-              onRowClick={(row) => navigate(`/dashboard/requests/${row.id}`)}
               emptyMessage={t('dashboard.noRequests')}
             />
           )}
@@ -1031,7 +1030,7 @@ export const AdminDashboard = () => {
 
       {/* Notifications (dashboard tab only) */}
       {activeTab === 'dashboard' && (
-      <div className="fixed bottom-4 right-4 w-80 bg-white rounded-xl shadow-lg border border-slate-200 overflow-hidden">
+      <div className="hidden lg:block fixed bottom-4 right-4 w-80 bg-white rounded-xl shadow-lg border border-slate-200 overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
           <h3 className="font-medium text-slate-700">{t('dashboard.adminNotifications')}</h3>
           <Badge variant="primary">{notifications.filter(n => !n.read).length}</Badge>
