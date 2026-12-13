@@ -1,0 +1,46 @@
+# ─── Node / Vite / React ───────────────────────────────────────────────────────
+node_modules/
+dist/
+.vite/
+*.local
+
+# ─── Python ────────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+
+# ─── Java / Maven ──────────────────────────────────────────────────────────────
+target/
+*.class
+*.jar
+*.war
+*.ear
+.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+# ─── Environment / Secrets ─────────────────────────────────────────────────────
+.env
+*.env
+!.env.example
+
+# ─── IDEs ──────────────────────────────────────────────────────────────────────
+.idea/
+.vscode/
+*.iml
+*.iws
+*.ipr
+.DS_Store
+Thumbs.db
+
+# ─── Docker ────────────────────────────────────────────────────────────────────
+docker-compose.override.yml
+
+# ─── Logs ──────────────────────────────────────────────────────────────────────
+*.log
+logs/

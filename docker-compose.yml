@@ -1,0 +1,44 @@
+version: "3.9"
+
+services:
+  mongodb:
+    image: mongo:7
+    container_name: needbridge-mongodb
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_DATABASE: needbridge
+    volumes:
+      - mongo_data:/data/db
+
+  backend:
+    build: ./needbridge-backend
+    container_name: needbridge-backend
+    ports:
+      - "8080:8080"
+    environment:
+      SPRING_DATA_MONGODB_URI: mongodb://mongodb:27017/needbridge
+    depends_on:
+      - mongodb
+
+  ai:
+    build: ./needbridge-ai
+    container_name: needbridge-ai
+    ports:
+      - "8000:8000"
+    environment:
+      MONGO_URI: mongodb://mongodb:27017/needbridge
+    depends_on:
+      - mongodb
+
+  frontend:
+    build: ./needbridge-frontend
+    container_name: needbridge-frontend
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
+      - ai
+
+volumes:
+  mongo_data:
