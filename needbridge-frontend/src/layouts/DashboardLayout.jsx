@@ -79,9 +79,9 @@ export const DashboardLayout = () => {
       {/* Sidebar */}
       <div
         className={`
-          fixed inset-y-0 left-0 z-50 w-64 bg-white border-r border-slate-200
+          fixed inset-y-0 left-0 z-50 w-64 shrink-0 bg-white border-r border-slate-200
           transform transition-transform duration-200 ease-out
-          lg:relative lg:z-auto lg:inset-auto
+          lg:sticky lg:top-0 lg:h-screen lg:z-auto lg:inset-auto
           ${sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
         `}
         aria-label="Sidebar"
@@ -98,14 +98,14 @@ export const DashboardLayout = () => {
       </div>
 
       {/* Main content area */}
-      <div className="flex-1 flex flex-col min-w-0 lg:ml-64">
+      <div className="flex-1 flex flex-col min-w-0">
         <Header
           user={user}
           onMenuClick={() => setSidebarOpen(!sidebarOpen)}
           onNavigate={navigate}
         />
 
-        <main className="flex-1 p-4 sm:p-6 overflow-auto">
+        <main className="flex-1 p-4 sm:p-6 min-w-0">
           <div className="max-w-7xl mx-auto">
             <Outlet />
           </div>

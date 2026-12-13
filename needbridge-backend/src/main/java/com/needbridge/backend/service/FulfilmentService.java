@@ -116,12 +116,13 @@ public class FulfilmentService {
                 "deliveredQuantity", fulfilment.getDeliveredQuantity(),
                 "status", fulfilment.getStatus().name());
 
+        final String fulfilmentRequestId = fulfilment.getRequestId();
         realtimePublisher.toAdmin("DELIVERY_VERIFIED", fulfilment.getId(), "DELIVERED", payload);
         if (req != null) {
             userRepository.findById(req.getRequesterId())
                     .map(User::getUsername)
-                    .ifPresent(username -> realtimePublisher.toUser(
-                            username, "FULFILMENT_UPDATED", fulfilment.getRequestId(),
+                    .ifPresent(ownerUsername -> realtimePublisher.toUser(
+                            ownerUsername, "FULFILMENT_UPDATED", fulfilmentRequestId,
                             req.getStatus() != null ? req.getStatus().name() : "UPDATED", payload));
             Map<String, Object> publicPayload = Map.of(
                     "requestId", req.getId(),

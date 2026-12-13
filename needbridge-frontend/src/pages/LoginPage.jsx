@@ -17,6 +17,27 @@ export const LoginPage = () => {
 
   const from = location.state?.from?.pathname || '/dashboard';
 
+  const demoAccounts = [
+    { label: 'Requester', username: 'demo.requester', password: 'DemoRequester123!' },
+    { label: 'Provider', username: 'demo.provider', password: 'DemoProvider123!' },
+    { label: 'Volunteer', username: 'demo.volunteer', password: 'DemoVolunteer123!' },
+    { label: 'Admin', username: 'demo.admin', password: 'DemoAdmin123!' },
+  ];
+  const showDemo = import.meta.env.VITE_SHOW_DEMO_LOGIN !== 'false';
+
+  const demoSignIn = async (account) => {
+    setError('');
+    setLoading(true);
+    setFormData({ username: account.username, password: account.password });
+    const result = await login(account.username, account.password);
+    setLoading(false);
+    if (result.success) {
+      navigate(result.user?.role === 'ADMIN' ? '/admin' : from, { replace: true });
+    } else {
+      setError(result.error);
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -130,6 +151,27 @@ export const LoginPage = () => {
               )}
             </button>
           </form>
+
+          {showDemo && (
+            <div className="mt-6 pt-4 border-t border-slate-100">
+              <p className="text-xs font-medium text-slate-500 mb-2 text-center">
+                {t('auth.demoAccounts', { defaultValue: 'Demo accounts — one click sign in' })}
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                {demoAccounts.map((account) => (
+                  <button
+                    key={account.username}
+                    type="button"
+                    onClick={() => demoSignIn(account)}
+                    disabled={loading}
+                    className="px-3 py-2 text-xs rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-medium disabled:opacity-50"
+                  >
+                    {account.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="mt-6 pt-4 border-t border-slate-100 text-center">
             <p className="text-slate-400 text-sm">

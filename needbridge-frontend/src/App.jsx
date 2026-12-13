@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { RealtimeProvider } from './context/RealtimeContext';
 import { ToastProvider } from './components/Toast';
 import { LoadingScreen } from './components/LoadingScreen';
 import { PublicLayout } from './layouts/PublicLayout';
@@ -13,6 +14,7 @@ import { VolunteerDashboard } from './pages/VolunteerDashboard';
 import { AdminDashboard } from './pages/AdminDashboard';
 import { AdminLoginPage } from './pages/AdminLoginPage';
 import { AdminSetupPage } from './pages/AdminSetupPage';
+import { NotificationsPage } from './pages/NotificationsPage';
 
 function ProtectedRoute({ children, allowedRoles }) {
   const { user, loading } = useAuth();
@@ -108,7 +110,7 @@ function AppRoutes() {
           path="notifications"
           element={
             <ProtectedRoute>
-              <RoleDashboard />
+              <NotificationsPage />
             </ProtectedRoute>
           }
         />
@@ -158,9 +160,11 @@ function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <ToastProvider>
-          <AppRoutes />
-        </ToastProvider>
+        <RealtimeProvider>
+          <ToastProvider>
+            <AppRoutes />
+          </ToastProvider>
+        </RealtimeProvider>
       </AuthProvider>
     </BrowserRouter>
   );

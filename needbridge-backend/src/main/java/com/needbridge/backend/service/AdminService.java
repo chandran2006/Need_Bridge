@@ -307,10 +307,12 @@ public class AdminService {
         String eventType = verified ? "REQUEST_VERIFIED" : "REQUEST_REJECTED";
         realtimePublisher.toAdmin(eventType, requestId, request.getVerificationStatus(), payload);
 
-        userRepository.findById(request.getRequesterId())
+        final Request savedRequest = request;
+        userRepository.findById(savedRequest.getRequesterId())
                 .map(User::getUsername)
                 .ifPresent(username -> realtimePublisher.toUser(
-                        username, eventType, requestId, request.getVerificationStatus(), payload));
+                        username, eventType, savedRequest.getId(),
+                        savedRequest.getVerificationStatus(), payload));
 
         Map<String, Object> publicPayload = Map.of(
                 "requestId", request.getId(),

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Plus, Search, Filter, MapPin, Clock, Package, AlertTriangle, CheckCircle, X, ChevronDown, MoreVertical } from 'lucide-react';
 import { requestAPI, notificationAPI } from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { useRealtimeEvent } from '../context/RealtimeContext';
 import { useToast } from '../components/Toast';
 import { PageHeader, Card, StatusBadge, Badge, EmptyState, LoadingSkeleton } from '../components/Common';
 import { Modal, ConfirmDialog } from '../components/Modal';
@@ -42,15 +43,25 @@ export const RequesterDashboard = () => {
     loadNotifications();
   }, []);
 
-  const loadRequests = async () => {
+  // Live updates: the backend pushes these only for this requester's own data.
+  useRealtimeEvent((event) => {
+    if (['REQUEST_CREATED', 'REQUEST_UPDATED', 'REQUEST_VERIFIED', 'REQUEST_MATCHED',
+      'ALLOCATION_CREATED', 'ALLOCATION_ACCEPTED', 'RESOURCE_DISPATCHED',
+      'DELIVERY_UPDATED', 'FULFILMENT_UPDATED', 'NOTIFICATION_CREATED'].includes(event.eventType)) {
+      loadRequests(true);
+      loadNotifications();
+    }
+  });
+
+  const loadRequests = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const response = await requestAPI.getAll({ page: 0, size: 20, sort: 'createdAt:desc' });
       setRequests(response.data.content || []);
     } catch (err) {
-      toast.error(t('dashboard.failedLoadRequests'));
+      if (!silent) toast.error(t('dashboard.failedLoadRequests'));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 

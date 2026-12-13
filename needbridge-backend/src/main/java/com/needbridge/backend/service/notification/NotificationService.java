@@ -45,7 +45,7 @@ public class NotificationService {
         String username = userRepository.findById(userId).map(User::getUsername).orElse(null);
         if (username != null) {
             realtimePublisher.toUser(username, "NOTIFICATION_CREATED", notification.getId(),
-                    notification.getRead() ? "READ" : "UNREAD",
+                    notification.isRead() ? "READ" : "UNREAD",
                     Map.of(
                             "notificationId", notification.getId(),
                             "title", notification.getTitle(),
@@ -90,7 +90,7 @@ public class NotificationService {
     /** Marks every notification of one user as read. */
     public int markAllAsRead(String userId) {
         List<Notification> unread = notificationRepository.findByUserIdOrderByCreatedAtDesc(userId).stream()
-                .filter(notification -> !notification.getRead())
+                .filter(notification -> !notification.isRead())
                 .toList();
         for (Notification notification : unread) {
             notification.setRead(true);

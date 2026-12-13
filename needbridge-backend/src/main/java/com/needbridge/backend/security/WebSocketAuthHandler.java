@@ -16,6 +16,8 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.stereotype.Component;
 
 import java.security.Principal;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Authenticates the STOMP CONNECT frame with the JWT from the Authorization
@@ -39,6 +41,13 @@ public class WebSocketAuthHandler implements ChannelInterceptor {
     private final JwtService jwtService;
     private final UserRepository userRepository;
 
+    /**
+     * Session id -> authenticated user, filled on CONNECT.
+     * Spring does not always copy the CONNECT principal to later STOMP frames,
+     * so the handler keeps its own map and removes it on DISCONNECT.
+     */
+    private final Map<String, User> sessionUsers = new ConcurrentHashMap<>();
+
     @Override
     public Message<?> preSend(@NonNull Message<?> message, @NonNull MessageChannel channel) {
         StompHeaderAccessor accessor = StompHeaderAccessor.wrap(message);
@@ -56,6 +65,9 @@ public class WebSocketAuthHandler implements ChannelInterceptor {
                     throw new MessagingException("Invalid or expired token");
                 }
                 accessor.setUser(new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities()));
+                if (accessor.getSessionId() != null) {
+                    sessionUsers.put(accessor.getSessionId(), user);
+                }
             } catch (MessagingException e) {
                 throw e;
             } catch (Exception e) {
@@ -63,8 +75,18 @@ public class WebSocketAuthHandler implements ChannelInterceptor {
             }
         }
 
+        if (StompCommand.DISCONNECT.equals(accessor.getCommand())) {
+            if (accessor.getSessionId() != null) {
+                sessionUsers.remove(accessor.getSessionId());
+            }
+            return message;
+        }
+
         if (StompCommand.SUBSCRIBE.equals(accessor.getCommand())) {
             User user = principalUser(accessor.getUser());
+            if (user == null && accessor.getSessionId() != null) {
+                user = sessionUsers.get(accessor.getSessionId());
+            }
             String destination = accessor.getDestination();
             if (!isAllowed(user, destination)) {
                 log.warn("Blocked STOMP subscription: user={} destination={}",
@@ -110,8 +132,9 @@ public class WebSocketAuthHandler implements ChannelInterceptor {
             if (slash >= 0) {
                 target = target.substring(0, slash);
             }
+            final String roleTarget = target;
             return isAdmin || (user.getRoles() != null
-                    && user.getRoles().stream().anyMatch(r -> r.name().equals(target)));
+                    && user.getRoles().stream().anyMatch(r -> r.name().equals(roleTarget)));
         }
         return false;
     }

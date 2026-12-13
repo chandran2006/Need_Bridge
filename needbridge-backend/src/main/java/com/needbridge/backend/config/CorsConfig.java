@@ -14,7 +14,9 @@ public class CorsConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(List.of(
+        // setAllowedOriginPatterns supports wildcard subdomains and is required
+        // when allowCredentials is true (setAllowedOrigins does not support wildcards).
+        configuration.setAllowedOriginPatterns(List.of(
                 "http://localhost:5173",
                 "http://localhost:3000",
                 "https://*.vercel.app"

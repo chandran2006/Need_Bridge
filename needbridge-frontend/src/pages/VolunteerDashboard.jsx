@@ -3,6 +3,7 @@ import { MapPin, Clock, Package, CheckCircle, Truck, ChevronRight, Navigation } 
 import { useTranslation } from 'react-i18next';
 import { allocationAPI, notificationAPI } from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { useRealtimeEvent } from '../context/RealtimeContext';
 import { useToast } from '../components/Toast';
 import { PageHeader, Card, StatusBadge, Badge, EmptyState, KpiCard } from '../components/Common';
 import { Modal } from '../components/Modal';
@@ -26,15 +27,25 @@ export const VolunteerDashboard = () => {
     loadNotifications();
   }, []);
 
-  const loadTasks = async () => {
+  // Live updates for delivery opportunities and assignments.
+  useRealtimeEvent((event) => {
+    if (['REQUEST_CREATED', 'VOLUNTEER_ASSIGNED', 'ALLOCATION_CREATED',
+      'ALLOCATION_ACCEPTED', 'RESOURCE_DISPATCHED', 'DELIVERY_UPDATED',
+      'FULFILMENT_UPDATED', 'NOTIFICATION_CREATED'].includes(event.eventType)) {
+      loadTasks(true);
+      loadNotifications();
+    }
+  });
+
+  const loadTasks = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const response = await allocationAPI.getProviderAllocations({ page: 0, size: 50 });
       setTasks(response.data.content || []);
     } catch (err) {
-      toast.error(t('dashboard.failedLoadTasks'));
+      if (!silent) toast.error(t('dashboard.failedLoadTasks'));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 

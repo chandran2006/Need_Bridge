@@ -143,7 +143,7 @@ public class RequestService {
         realtimePublisher.toPublic("REQUEST_CREATED", request.getId(), "PENDING", publicSummary);
 
         try {
-            notificationService.notifyAdmins(Notification.NotificationType.SYSTEM,
+            notificationService.notifyAdmins(Notification.NotificationType.NEW_NOTIFICATION,
                     "New emergency request",
                     String.format("%s (%s, %s)", request.getTitle(),
                             request.getCategory() != null ? request.getCategory() : "uncategorised",

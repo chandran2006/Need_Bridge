@@ -6,6 +6,7 @@ import { notificationAPI } from '../services/api';
 import { LanguageSelector } from '../components/LanguageSelector';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { formatDate } from '../utils/helpers';
+import { useRealtime, useRealtimeEvent } from '../context/RealtimeContext';
 
 export const Header = ({ user, onMenuClick, onNavigate }) => {
   const [showUserMenu, setShowUserMenu] = useState(false);
@@ -14,6 +15,7 @@ export const Header = ({ user, onMenuClick, onNavigate }) => {
   const [unreadCount, setUnreadCount] = useState(0);
   const { logout } = useAuth();
   const { t } = useTranslation();
+  const { status } = useRealtime();
 
   const userMenuRef = useRef(null);
   const notifMenuRef = useRef(null);
@@ -21,6 +23,11 @@ export const Header = ({ user, onMenuClick, onNavigate }) => {
   useEffect(() => {
     loadNotifications();
   }, []);
+
+  // Live unread count: the backend pushes NOTIFICATION_CREATED to this user only.
+  useRealtimeEvent((event) => {
+    if (event?.eventType === 'NOTIFICATION_CREATED') loadNotifications();
+  });
 
   const loadNotifications = async () => {
     try {
@@ -43,6 +50,30 @@ export const Header = ({ user, onMenuClick, onNavigate }) => {
       console.error('Failed to mark notification as read:', err);
     }
   };
+
+  const markAllAsRead = async () => {
+    try {
+      await notificationAPI.markAllAsRead();
+      setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+      setUnreadCount(0);
+    } catch (err) {
+      console.error('Failed to mark all notifications as read:', err);
+    }
+  };
+
+  const connectionLabel = {
+    connected: t('common.liveConnected', { defaultValue: 'Live' }),
+    connecting: t('common.liveConnecting', { defaultValue: 'Connecting' }),
+    reconnecting: t('common.liveReconnecting', { defaultValue: 'Reconnecting' }),
+    error: t('common.liveOffline', { defaultValue: 'Offline' }),
+    disconnected: t('common.liveOffline', { defaultValue: 'Offline' }),
+  }[status] || t('common.liveOffline', { defaultValue: 'Offline' });
+
+  const connectionColor = status === 'connected'
+    ? 'bg-emerald-500'
+    : status === 'connecting' || status === 'reconnecting'
+      ? 'bg-amber-500'
+      : 'bg-slate-400';
 
   // Close dropdowns when clicking outside
   useEffect(() => {
@@ -102,6 +133,14 @@ export const Header = ({ user, onMenuClick, onNavigate }) => {
 
         {/* Right side */}
         <div className="flex items-center gap-1.5 sm:gap-2">
+          {/* Live connection status */}
+          <span
+            className="hidden sm:flex items-center gap-1.5 px-2 py-1 rounded-md bg-slate-50 border border-slate-200 text-xs text-slate-500"
+            title={connectionLabel}
+          >
+            <span className={`w-2 h-2 rounded-full ${connectionColor}`} />
+            {connectionLabel}
+          </span>
           {/* Language selector - hidden on very small screens, shown with compact on small+ */}
           <div className="hidden xs:block sm:block">
             <LanguageSelector compact />
@@ -140,6 +179,13 @@ export const Header = ({ user, onMenuClick, onNavigate }) => {
                 <div className="px-4 py-3 border-b border-slate-100 flex justify-between items-center">
                   <h3 className="font-medium text-slate-700 text-sm">{t('common.notifications')}</h3>
                   <button
+                    onClick={markAllAsRead}
+                    className="text-xs text-primary hover:underline font-medium mr-2"
+                    disabled={unreadCount === 0}
+                  >
+                    {t('common.markAllRead', { defaultValue: 'Mark all read' })}
+                  </button>
+                  <button
                     onClick={() => setShowNotifications(false)}
                     className="text-slate-400 hover:text-slate-600 text-sm"
                     aria-label={t('common.close')}
@@ -162,7 +208,13 @@ export const Header = ({ user, onMenuClick, onNavigate }) => {
                           className={`px-4 py-3 hover:bg-slate-50 cursor-pointer ${
                             !notification.read ? 'bg-primary/5' : ''
                           }`}
-                          onClick={() => markAsRead(notification.id)}
+                          onClick={() => {
+                            markAsRead(notification.id);
+                            if (notification.referenceId) {
+                              setShowNotifications(false);
+                              onNavigate('/dashboard/notifications');
+                            }
+                          }}
                           role="menuitem"
                         >
                           <div className="flex items-start gap-3">

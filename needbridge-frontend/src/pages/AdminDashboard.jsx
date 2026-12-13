@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { Users, Package, AlertTriangle, CheckCircle, Clock, BarChart3, FileText, Search, Filter, Shield, Grid, List, Map, MessageSquare, Settings } from 'lucide-react';
 import { adminAPI, requestAPI, resourceAPI, notificationAPI, adminAuthAPI } from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { useRealtimeEvent } from '../context/RealtimeContext';
 import { useToast } from '../components/Toast';
 import { PageHeader, Card, StatusBadge, Badge, EmptyState, KpiCard, DataTable, LoadingSkeleton } from '../components/Common';
 import { Modal, ConfirmDialog } from '../components/Modal';
@@ -46,6 +47,8 @@ export const AdminDashboard = () => {
   const [profileEmail, setProfileEmail] = useState(user?.email || '');
   const [newAdmin, setNewAdmin] = useState({ username: '', email: '', password: '' });
   const [creatingAdmin, setCreatingAdmin] = useState(false);
+  const [rejectTarget, setRejectTarget] = useState(null);
+  const [rejectReason, setRejectReason] = useState('');
 
   // Filters
   const [requestFilter, setRequestFilter] = useState({ status: '', priority: '', search: '' });
@@ -72,15 +75,15 @@ export const AdminDashboard = () => {
     }
   }, [activeTab]);
 
-  const loadDashboard = async () => {
+  const loadDashboard = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const response = await adminAPI.getDashboard();
       setDashboard(response.data);
     } catch (err) {
       console.error('Failed to load dashboard:', err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -249,16 +252,43 @@ export const AdminDashboard = () => {
     loadNotifications();
   }, []);
 
-  const handleVerifyRequest = async (id, verified) => {
+  /** Verify or reject a request. A rejection needs a reason. */
+  const handleVerifyRequest = async (id, verified, reason) => {
+    if (!verified && !reason?.trim()) {
+      toast.error(t('admin.reasonRequired', { defaultValue: 'Give a reason for the rejection' }));
+      return;
+    }
     try {
-      await adminAPI.verifyRequest(id, verified);
+      await adminAPI.verifyRequest(id, verified, reason?.trim());
       toast.success(verified ? t('admin.requestVerified') : t('admin.requestRejected'));
+      setRejectTarget(null);
+      setRejectReason('');
       loadRequests();
-      loadDashboard();
+      loadDashboard(true);
     } catch (err) {
-      toast.error(t('admin.failedVerify'));
+      toast.error(err.response?.data?.error || t('admin.failedVerify'));
     }
   };
+
+  // Live admin feed: every saved change updates the counters and open tab.
+  useRealtimeEvent((event) => {
+    if (!event?.eventType) return;
+    loadDashboard(true);
+    loadNotifications();
+    if (['REQUEST_CREATED', 'REQUEST_VERIFIED', 'REQUEST_REJECTED', 'REQUEST_UPDATED',
+      'DELIVERY_VERIFIED', 'FULFILMENT_UPDATED'].includes(event.eventType)) {
+      if (activeTab === 'requests') loadRequests();
+      if (activeTab === 'users') loadUsers();
+    }
+    if (['ALLOCATION_CREATED', 'ALLOCATION_ACCEPTED', 'RESOURCE_DISPATCHED',
+      'DELIVERY_UPDATED'].includes(event.eventType)) {
+      if (activeTab === 'resources') loadResources();
+    }
+    if (['REQUEST_VERIFIED', 'REQUEST_REJECTED', 'DELIVERY_VERIFIED'].includes(event.eventType)
+      && activeTab === 'audit') {
+      loadAuditLogs();
+    }
+  });
 
   return (
     <div className="space-y-6">
@@ -476,7 +506,10 @@ export const AdminDashboard = () => {
                           <CheckCircle size={16} />
                         </button>
                         <button
-                          onClick={() => handleVerifyRequest(row.id, false)}
+                          onClick={() => {
+                            setRejectTarget(row);
+                            setRejectReason('');
+                          }}
                           className="p-1.5 text-red-500 hover:bg-red-50 rounded"
                           title={t('admin.reject')}
                         >
@@ -946,6 +979,55 @@ export const AdminDashboard = () => {
           </form>
         </Card>
       )}
+
+      {/* Reject request with a reason */}
+      <Modal
+        isOpen={Boolean(rejectTarget)}
+        onClose={() => setRejectTarget(null)}
+        title={t('admin.rejectRequest', { defaultValue: 'Reject request' })}
+        size="md"
+      >
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (rejectTarget) handleVerifyRequest(rejectTarget.id, false, rejectReason);
+          }}
+          className="space-y-4"
+        >
+          <p className="text-sm text-slate-600">
+            {rejectTarget?.title}
+          </p>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-2">
+              {t('admin.rejectionReason', { defaultValue: 'Reason' })}
+            </label>
+            <textarea
+              value={rejectReason}
+              onChange={(event) => setRejectReason(event.target.value)}
+              rows={3}
+              required
+              minLength={3}
+              className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-primary"
+              placeholder={t('admin.rejectionReasonPlaceholder', { defaultValue: 'Why is this request rejected?' })}
+            />
+          </div>
+          <div className="flex justify-end gap-3">
+            <button
+              type="button"
+              onClick={() => setRejectTarget(null)}
+              className="px-4 py-2 border border-slate-300 rounded-lg text-sm font-medium hover:bg-slate-50"
+            >
+              {t('common.cancel')}
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 bg-red-700 text-white rounded-lg text-sm font-medium hover:bg-red-800"
+            >
+              {t('admin.reject', { defaultValue: 'Reject' })}
+            </button>
+          </div>
+        </form>
+      </Modal>
 
       {/* Notifications (dashboard tab only) */}
       {activeTab === 'dashboard' && (

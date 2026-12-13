@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Plus, Search, Package, MapPin, Clock, RefreshCw, Truck, CheckCircle, X, ChevronDown } from 'lucide-react';
 import { resourceAPI, matchingAPI, notificationAPI } from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { useRealtimeEvent } from '../context/RealtimeContext';
 import { useToast } from '../components/Toast';
 import { PageHeader, Card, StatusBadge, Badge, EmptyState, KpiCard } from '../components/Common';
 import { Modal, ConfirmDialog } from '../components/Modal';
@@ -52,15 +53,26 @@ export const ProviderDashboard = () => {
     loadNotifications();
   }, []);
 
-  const loadResources = async () => {
+  // Live updates for matching requests and this provider's allocations.
+  useRealtimeEvent((event) => {
+    if (['REQUEST_CREATED', 'REQUEST_UPDATED', 'REQUEST_VERIFIED', 'REQUEST_MATCHED',
+      'ALLOCATION_CREATED', 'ALLOCATION_ACCEPTED', 'ALLOCATION_REJECTED',
+      'VOLUNTEER_ASSIGNED', 'RESOURCE_DISPATCHED', 'DELIVERY_UPDATED',
+      'FULFILMENT_UPDATED', 'NOTIFICATION_CREATED'].includes(event.eventType)) {
+      loadResources(true);
+      loadNotifications();
+    }
+  });
+
+  const loadResources = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const response = await resourceAPI.getAll({ page: 0, size: 50 });
       setResources(response.data.content || []);
     } catch (err) {
-      toast.error(t('dashboard.failedLoadResources'));
+      if (!silent) toast.error(t('dashboard.failedLoadResources'));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 

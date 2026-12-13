@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
+export const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
 
 const api = axios.create({
   baseURL: API_BASE + '/api/v1',
@@ -122,7 +122,8 @@ export const adminAPI = {
   getAnalytics: () => api.get('/admin/analytics'),
   getAuditLogs: (params) => api.get('/admin/audit-logs', { params }),
   getEscalations: () => api.get('/admin/escalations'),
-  verifyRequest: (id, verified) => api.patch(`/admin/requests/${id}/verify`, { verified }),
+  verifyRequest: (id, verified, reason) =>
+    api.patch(`/admin/requests/${id}/verify`, reason ? { verified, reason } : { verified }),
   setUserVerification: (id, verified) => api.patch(`/admin/users/${id}/verification`, { verified }),
   reviewDuplicate: (id, decision, notes) => api.patch(`/admin/duplicates/${id}/review`, { decision, notes }),
 };
@@ -131,6 +132,7 @@ export const adminAPI = {
 export const notificationAPI = {
   getAll: (params) => api.get('/notifications', { params }),
   markAsRead: (id) => api.patch(`/notifications/${id}/read`),
+  markAllAsRead: () => api.patch('/notifications/read-all'),
   getUnreadCount: () => api.get('/notifications/unread-count'),
 };
 
