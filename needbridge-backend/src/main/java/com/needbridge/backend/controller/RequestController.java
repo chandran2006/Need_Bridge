@@ -15,6 +15,7 @@ import com.needbridge.backend.repository.UserRepository;
 import com.needbridge.backend.security.JwtService;
 import com.needbridge.backend.service.AuditLogService;
 import com.needbridge.backend.service.DuplicateDetectionService;
+import com.needbridge.backend.service.FulfilmentService;
 import com.needbridge.backend.service.PriorityAssessmentService;
 import com.needbridge.backend.service.RequestService;
 import jakarta.validation.Valid;
@@ -40,6 +41,7 @@ public class RequestController {
     private final PriorityAssessmentService priorityAssessmentService;
     private final DuplicateDetectionService duplicateDetectionService;
     private final AuditLogService auditLogService;
+    private final FulfilmentService fulfilmentService;
     private final UserRepository userRepository;
     private final AllocationRepository allocationRepository;
     private final AuditLogRepository auditLogRepository;
@@ -169,6 +171,75 @@ public class RequestController {
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
+    }
+
+    /**
+     * The provider opportunity feed: open requests this provider can serve with
+     * the stock it still has. Admin may call it too, but sees an empty feed
+     * because the feed is built from the caller's own inventory.
+     */
+    @GetMapping("/available")
+    @PreAuthorize("hasAnyRole('RESOURCE_PROVIDER','ADMIN')")
+    public ResponseEntity<?> getAvailableRequests(Authentication authentication) {
+        if (authentication == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Not authenticated"));
+        User user = getCurrentUser(authentication);
+        if (user == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "User not found"));
+
+        List<AvailableRequestResponse> feed = requestService.findAvailableForProvider(user.getId());
+        return ResponseEntity.ok(Map.of(
+                "content", feed,
+                "total_elements", feed.size()));
+    }
+
+    /**
+     * Delivery tracking for one request: the allocations and the delivery
+     * records. Only an admin, the request owner or a party of an allocation on
+     * this request may read it. No phone number and no volunteer contact data.
+     */
+    @GetMapping("/{id}/deliveries")
+    public ResponseEntity<?> getRequestDeliveries(@PathVariable String id, Authentication authentication) {
+        if (authentication == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Not authenticated"));
+        User user = getCurrentUser(authentication);
+        if (user == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "User not found"));
+
+        Request request = requestService.findById(id);
+        if (request == null) return ResponseEntity.notFound().build();
+
+        boolean authorized = user.getRoles().contains(Role.ADMIN)
+                || user.getId().equals(request.getRequesterId())
+                || isAllocationParty(id, user.getId());
+        if (!authorized) return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Not authorized"));
+
+        List<Map<String, Object>> allocations = allocationRepository
+                .findByRequestId(id, PageRequest.of(0, 100))
+                .getContent()
+                .stream()
+                .map(this::toAllocationView)
+                .toList();
+
+        return ResponseEntity.ok(Map.of(
+                "requestId", id,
+                "status", request.getStatus() != null ? request.getStatus().name() : "PENDING",
+                "requirements", request.getRequirements() != null ? request.getRequirements() : List.of(),
+                "allocations", allocations,
+                "fulfilments", fulfilmentService.getByRequestId(id, 0, 100).getContent()));
+    }
+
+    private Map<String, Object> toAllocationView(Allocation allocation) {
+        Map<String, Object> view = new HashMap<>();
+        view.put("id", allocation.getId());
+        view.put("providerId", allocation.getProviderId());
+        view.put("volunteerId", allocation.getVolunteerId());
+        view.put("quantity", allocation.getQuantity());
+        view.put("unit", allocation.getUnit());
+        view.put("status", allocation.getStatus() != null ? allocation.getStatus().name() : "PENDING");
+        view.put("acceptedAt", allocation.getAcceptedAt());
+        view.put("dispatchedAt", allocation.getDispatchedAt());
+        view.put("completedAt", allocation.getCompletedAt());
+        view.put("deliveryInstructions", allocation.getDeliveryInstructions());
+        view.put("pickupAddress", allocation.getPickupAddress());
+        view.put("deliveryAddress", allocation.getDeliveryAddress());
+        return view;
     }
 
     @GetMapping("/urgent")

@@ -31,6 +31,7 @@ public class RequestService {
     private final RequestRepository requestRepository;
     private final UserRepository userRepository;
     private final FulfilmentRepository fulfilmentRepository;
+    private final com.needbridge.backend.repository.ResourceRepository resourceRepository;
     private final PriorityAssessmentService priorityAssessmentService;
     private final DuplicateDetectionService duplicateDetectionService;
     private final AIServiceClient aiServiceClient;
@@ -154,6 +155,13 @@ public class RequestService {
         }
     }
 
+    /** Same rule the allocation service uses: a blank unit matches anything. */
+    private boolean unitCompatible(String resourceUnit, String requirementUnit) {
+        if (resourceUnit == null || resourceUnit.isBlank()) return true;
+        if (requirementUnit == null || requirementUnit.isBlank()) return true;
+        return resourceUnit.equalsIgnoreCase(requirementUnit);
+    }
+
     public Page<Request> findAll(PageRequest pageRequest) {
         return requestRepository.findAll(pageRequest);
     }
@@ -168,6 +176,80 @@ public class RequestService {
 
     public Request findById(String id) {
         return requestRepository.findById(id).orElse(null);
+    }
+
+    /**
+     * Open requests a provider can serve with the stock it still has.
+     *
+     * A request is listed only when at least one of its requirements uses a
+     * category the provider has available stock in, and that requirement still
+     * has an outstanding quantity. The provider never sees the requester's
+     * phone number or exact coordinates here.
+     */
+    public List<AvailableRequestResponse> findAvailableForProvider(String providerId) {
+        if (providerId == null) return List.of();
+
+        List<com.needbridge.backend.model.Resource> stock = resourceRepository
+                .findByProviderId(providerId, PageRequest.of(0, 500))
+                .getContent()
+                .stream()
+                .filter(resource -> resource.getCategory() != null && resource.getAvailableQuantity() > 0)
+                .toList();
+        if (stock.isEmpty()) return List.of();
+
+        List<AvailableRequestResponse> feed = new ArrayList<>();
+        for (Request request : requestRepository.findOpenRequests()) {
+            if (request.getRequirements() == null) continue;
+            List<AvailableRequirement> matches = new ArrayList<>();
+            for (Requirement requirement : request.getRequirements()) {
+                if (requirement.getCategory() == null) continue;
+
+                // Only stock in the same category and a compatible unit can
+                // serve this requirement, so the offer never fails on units.
+                int myStock = stock.stream()
+                        .filter(resource -> requirement.getCategory()
+                                .equalsIgnoreCase(resource.getCategory()))
+                        .filter(resource -> unitCompatible(resource.getUnit(), requirement.getUnit()))
+                        .mapToInt(com.needbridge.backend.model.Resource::getAvailableQuantity)
+                        .sum();
+                if (myStock <= 0) continue;
+
+                int delivered = getDeliveredQuantity(request.getId(), requirement.getId());
+                int remaining = Math.max(0, requirement.getRequiredQuantity() - delivered);
+                if (remaining <= 0) continue;
+
+                matches.add(AvailableRequirement.builder()
+                        .requirementId(requirement.getId())
+                        .category(requirement.getCategory())
+                        .itemName(requirement.getItemName())
+                        .requiredQuantity(requirement.getRequiredQuantity())
+                        .fulfilledQuantity(delivered)
+                        .remainingQuantity(remaining)
+                        .unit(requirement.getUnit())
+                        .yourAvailableQuantity(myStock)
+                        .build());
+            }
+            if (matches.isEmpty()) continue;
+
+            feed.add(AvailableRequestResponse.builder()
+                    .id(request.getId())
+                    .title(request.getTitle())
+                    .category(request.getCategory())
+                    .locationDescription(request.getLocationDescription())
+                    .priority(request.getPriority())
+                    .priorityScore(request.getPriorityScore())
+                    .status(request.getStatus())
+                    .verificationStatus(request.getVerificationStatus())
+                    .createdAt(request.getCreatedAt())
+                    .requirements(matches)
+                    .build());
+        }
+
+        feed.sort(java.util.Comparator
+                .comparing(AvailableRequestResponse::getPriorityScore).reversed()
+                .thenComparing(AvailableRequestResponse::getCreatedAt,
+                        java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder())));
+        return feed;
     }
 
     public List<Request> findUrgentRequests() {

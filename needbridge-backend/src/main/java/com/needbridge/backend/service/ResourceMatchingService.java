@@ -6,6 +6,7 @@ import com.needbridge.backend.model.Fulfilment;
 import com.needbridge.backend.model.Request;
 import com.needbridge.backend.model.Requirement;
 import com.needbridge.backend.model.Resource;
+import com.needbridge.backend.model.User;
 import com.needbridge.backend.repository.AllocationRepository;
 import com.needbridge.backend.repository.FulfilmentRepository;
 import com.needbridge.backend.repository.RequestRepository;
@@ -280,6 +281,30 @@ public class ResourceMatchingService {
         return mongoTemplate.findAndModify(
                 Query.query(Criteria.where("_id").is(resourceId)),
                 update, FindAndModifyOptions.options().returnNew(true), Resource.class);
+    }
+
+    /**
+     * The allocations the signed-in user may see, chosen by role:
+     * an admin sees all, a provider sees its own stock, a volunteer sees its
+     * assignments plus the open PENDING deliveries. Anyone else sees none.
+     */
+    public Page<AllocationResponse> getAllocationsForUser(User user, int page, int size) {
+        org.springframework.data.domain.Pageable pageable = PageRequest.of(page, size,
+                Sort.by(Sort.Direction.DESC, "createdAt"));
+        List<com.needbridge.backend.model.Role> roles = user.getRoles() != null
+                ? user.getRoles() : List.of();
+
+        if (roles.contains(com.needbridge.backend.model.Role.ADMIN)) {
+            return allocationRepository.findAll(pageable).map(this::toResponse);
+        }
+        if (roles.contains(com.needbridge.backend.model.Role.RESOURCE_PROVIDER)
+                && user.getProviderProfile() != null && user.getProviderProfile().isActive()) {
+            return allocationRepository.findByProviderId(user.getId(), pageable).map(this::toResponse);
+        }
+        if (roles.contains(com.needbridge.backend.model.Role.VOLUNTEER)) {
+            return allocationRepository.findVolunteerQueue(user.getId(), pageable).map(this::toResponse);
+        }
+        return Page.<AllocationResponse>empty(pageable);
     }
 
     public Page<AllocationResponse> getProviderAllocations(String providerId, int page, int size) {

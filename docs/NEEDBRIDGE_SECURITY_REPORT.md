@@ -20,7 +20,7 @@ Status labels: **PASS**, **PARTIAL**, **FAIL**, **NOT IMPLEMENTED**, **BLOCKED**
 
 ## 2. Authorization and ownership
 
-Verified by `needbridge-backend/scripts/security-ownership-check.mjs` — **12/12 checks pass** against the running backend.
+Verified by `needbridge-backend/scripts/security-ownership-check.mjs` — **15/15 checks pass** against the running backend, and by `OwnershipRulesTest` (19 backend tests) so the rules stay fixed.
 
 | Rule | Result |
 | --- | --- |
@@ -29,6 +29,11 @@ Verified by `needbridge-backend/scripts/security-ownership-check.mjs` — **12/1
 | A provider cannot change another provider's resource availability | 403 |
 | A requester cannot accept a delivery | 403 |
 | A volunteer accepts only for their own account | enforced — body `volunteerId` ignored for non-admins |
+| A volunteer cannot take a delivery assigned to another volunteer | 403 |
+| Only the assigned volunteer or the owning provider may dispatch or complete a delivery | 403 otherwise |
+| A volunteer can list its own delivery work | 200 — `GET /allocations` |
+| The volunteer list hides other volunteers' deliveries | verified — 0 foreign ids |
+| A provider's resource list shows only its own stock | verified — 0 foreign resources |
 | A stranger cannot read another requester's request | 403 |
 | A stranger cannot list another request's deliveries | 403 |
 | A stranger cannot read an allocation | 403 |

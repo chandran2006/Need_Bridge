@@ -9,18 +9,21 @@ Every result below was produced by a command run in this repository. Nothing is 
 
 | Suite | Command | Result |
 | --- | --- | --- |
-| Backend build + all tests | `mvn -q clean package` | **PASS** — 56 tests, 0 failures, 0 errors |
+| Backend build + all tests | `mvn -q test` | **PASS** — 82 tests, 0 failures, 0 errors |
 | Frontend build | `npx vite build` | **PASS** |
 | Real-time cross-role run | `node scripts/realtime-cross-role-check.mjs` | **PASS** — 39/39 checks |
-| Ownership and role run | `node scripts/security-ownership-check.mjs` | **PASS** — 12/12 checks |
+| Ownership and role run | `node scripts/security-ownership-check.mjs` | **PASS** — 15/15 checks |
+| Cross-dashboard flow | `node scripts/cross-dashboard-flow-check.mjs` | **PASS** — 27/27 checks |
 | AI service tests (5 files, one at a time) | `.venv/Scripts/python.exe -m pytest -q tests/<file>` | **PASS** — 53 tests |
 | AI service, whole folder in one run | same, `tests/` | **NOT COMPLETED** — the run did not finish within 295 s and was stopped |
 | Frontend unit tests | — | **NOT IMPLEMENTED** — no test runner in `package.json` |
 
-## 2. Backend tests (56)
+## 2. Backend tests (82)
 
 | Test class | Tests | Area |
 | --- | --- | --- |
+| `RequestAvailabilityTest` | 7 | Provider feed: category and unit match, covered requirement, empty stock |
+| `OwnershipRulesTest` | 19 | Allocation, resource, fulfilment and request ownership rules that the provider and volunteer dashboards use |
 | `AdminApiSecurityTest` | 5 | Admin API authorization |
 | `AdminAuthControllerTest` | 9 | Admin sign-up key, rate limit, duplicate admin |
 | `AuthControllerTest` | 3 | Registration roles, login |
@@ -54,9 +57,22 @@ Covered:
 - Outsider session received 0 events.
 - Reconnected admin session received a new event exactly once.
 
-## 4. Ownership run (12 checks, PASS)
+## 4. Ownership run (15 checks, PASS)
 
-See `NEEDBRIDGE_SECURITY_REPORT.md` section 2 for the list. All 12 returned the expected status.
+See `NEEDBRIDGE_SECURITY_REPORT.md` section 2 for the list. All 15 returned the expected status. The last three checks were added after the dashboards moved to `GET /allocations`: a volunteer can list its delivery work, the list hides other volunteers' deliveries, and the provider resource list shows only own stock.
+
+## 4a. Dashboard browser check (14 December 2026)
+
+| Check | Result |
+| --- | --- |
+| Provider dashboard, 1440 px | PASS — 6 resources, 5 KPI cards on one row, all requests `200` |
+| Provider dashboard, 390 px | PASS — 2 KPI columns, filters stacked, no element past 390 |
+| Volunteer dashboard, 1440 px | PASS — 3 KPI cards, 1 completed delivery in the list |
+| Volunteer dashboard, 390 px | PASS — no element past 390, task card readable |
+| `GET /api/v1/allocations` as volunteer | PASS — `200`, one own delivery |
+| Console errors during the check | none |
+
+Note: this check runs the local backend against the demo MongoDB data. It does not touch production.
 
 ## 5. AI service
 

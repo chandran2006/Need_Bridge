@@ -74,6 +74,8 @@ export const requestAPI = {
   getUrgent: (params) => api.get('/requests/urgent', { params }),
   getUnfulfilled: (params) => api.get('/requests/unfulfilled', { params }),
   getHistory: (id) => api.get(`/requests/${id}/history`),
+  getAvailable: () => api.get('/requests/available'),
+  getDeliveries: (id) => api.get(`/requests/${id}/deliveries`),
 };
 
 // Resource API
@@ -97,6 +99,7 @@ export const matchingAPI = {
 
 // Allocation API
 export const allocationAPI = {
+  getMine: (params) => api.get('/allocations', { params }),
   get: (id) => api.get(`/allocations/${id}`),
   accept: (id, volunteerId) => api.patch(`/allocations/${id}/accept`, { volunteerId }),
   reject: (id, reason) => api.patch(`/allocations/${id}/reject`, { rejectionReason: reason }),

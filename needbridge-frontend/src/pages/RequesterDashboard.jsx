@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Plus, Search, Filter, MapPin, Clock, Package, AlertTriangle, CheckCircle, X, ChevronDown, MoreVertical } from 'lucide-react';
 import { requestAPI, notificationAPI } from '../services/api';
@@ -9,12 +9,19 @@ import { useToast } from '../components/Toast';
 import { PageHeader, Card, StatusBadge, Badge, EmptyState, LoadingSkeleton } from '../components/Common';
 import { Modal, ConfirmDialog } from '../components/Modal';
 import { formatDate, formatStatus, getStatusColor, CATEGORIES } from '../utils/helpers';
+import { RequesterTracking, RequesterHistory } from './requester/RequesterSections';
 
 export const RequesterDashboard = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const toast = useToast();
   const { t } = useTranslation();
+
+  const section = (() => {
+    const segment = location.pathname.replace(/^\/dashboard\/?/, '').split('/')[0];
+    return ['new', 'tracking', 'history'].includes(segment) ? segment : 'requests';
+  })();
   
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -42,6 +49,11 @@ export const RequesterDashboard = () => {
     loadRequests();
     loadNotifications();
   }, []);
+
+  // The sidebar "New request" link opens the create form directly.
+  useEffect(() => {
+    if (section === 'new') setShowNewRequestModal(true);
+  }, [section]);
 
   // After a reconnect, fetch what was missed while the socket was down.
   useRealtimeReconnect(() => {
@@ -162,6 +174,30 @@ export const RequesterDashboard = () => {
     newRequirements[index][field] = value;
     setFormData({ ...formData, requirements: newRequirements });
   };
+
+  if (section === 'tracking') {
+    return (
+      <div className="space-y-6">
+        <PageHeader
+          title="Delivery tracking"
+          description="Provider assignments and verified delivery records for your requests"
+        />
+        <RequesterTracking />
+      </div>
+    );
+  }
+
+  if (section === 'history') {
+    return (
+      <div className="space-y-6">
+        <PageHeader
+          title="Request history"
+          description="The audit trail of one of your requests"
+        />
+        <RequesterHistory />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

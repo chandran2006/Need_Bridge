@@ -32,6 +32,8 @@ const admin = await login('demo.admin', 'DemoAdmin123!');
 
 const meProvider = await api('/api/v1/auth/me', {}, provider.token);
 const providerId = meProvider.body?.id;
+const meVolunteer = await api('/api/v1/auth/me', {}, volunteer.token);
+const volunteerId = meVolunteer.body?.id;
 
 // A second provider account, so one provider can try to touch another's stock.
 const secondName = 'providerb' + Date.now();
@@ -105,10 +107,9 @@ if (pending) {
     method: 'PATCH',
     body: JSON.stringify({ volunteerId: 'not-the-volunteer-id' }),
   }, volunteer.token);
-  const meVolunteer = await api('/api/v1/auth/me', {}, volunteer.token);
   check('volunteer accepts only for their own account',
-    accepted.ok ? accepted.body?.volunteerId === meVolunteer.body?.id : true,
-    `${accepted.status} volunteerId=${accepted.body?.volunteerId} me=${meVolunteer.body?.id}`);
+    accepted.ok ? accepted.body?.volunteerId === volunteerId : true,
+    `${accepted.status} volunteerId=${accepted.body?.volunteerId} me=${volunteerId}`);
 } else {
   check('pending allocation available to accept', true, 'none pending, rule covered by unit-level role check');
 }
@@ -158,6 +159,24 @@ if (providerAllocation) {
     singleAsOutsider.status === 403 || singleAsOutsider.status === 404,
     String(singleAsOutsider.status));
 }
+
+// The volunteer dashboard reads GET /allocations. It must work for a
+// volunteer, and it must never show another volunteer's delivery.
+const volunteerList = await api('/api/v1/allocations?page=0&size=50', {}, volunteer.token);
+check('volunteer can list its delivery work', volunteerList.status === 200,
+  `${volunteerList.status} ${JSON.stringify(volunteerList.body?.error || '')}`);
+const foreignDeliveries = (volunteerList.body?.content || []).filter((allocation) =>
+  allocation.volunteerId && allocation.volunteerId !== volunteerId);
+check('volunteer list hides other volunteers deliveries', foreignDeliveries.length === 0,
+  `${foreignDeliveries.length} foreign`);
+
+// The provider dashboard reads GET /resources, which is scoped to the owner.
+const providerResources = await api('/api/v1/resources?page=0&size=50', {}, provider.token);
+const foreignResources = (providerResources.body?.content || [])
+  .filter((resource) => resource.providerId !== providerId);
+check('provider resource list shows only own stock',
+  providerResources.status === 200 && foreignResources.length === 0,
+  `${providerResources.status} ${foreignResources.length} foreign`);
 
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} checks passed`);

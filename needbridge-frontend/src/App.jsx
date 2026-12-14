@@ -16,6 +16,7 @@ import { AdminLoginPage } from './pages/AdminLoginPage';
 import { AdminSetupPage } from './pages/AdminSetupPage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { RequestDetailPage } from './pages/RequestDetailPage';
+import { ProfilePage } from './pages/ProfilePage';
 
 function ProtectedRoute({ children, allowedRoles }) {
   const { user, loading } = useAuth();
@@ -91,22 +92,17 @@ function AppRoutes() {
             </ProtectedRoute>
           }
         />
-        <Route
-          path="new"
-          element={
-            <ProtectedRoute allowedRoles={['REQUESTER']}>
-              <RequesterDashboard />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="history"
-          element={
-            <ProtectedRoute allowedRoles={['REQUESTER']}>
-              <RequesterDashboard />
-            </ProtectedRoute>
-          }
-        />
+        {['new', 'tracking', 'history'].map((segment) => (
+          <Route
+            key={segment}
+            path={segment}
+            element={
+              <ProtectedRoute allowedRoles={['REQUESTER']}>
+                <RequesterDashboard />
+              </ProtectedRoute>
+            }
+          />
+        ))}
         <Route
           path="requests/:id"
           element={
@@ -123,30 +119,51 @@ function AppRoutes() {
             </ProtectedRoute>
           }
         />
-        <Route
-          path="profile"
-          element={
-            <ProtectedRoute>
-              <RoleDashboard />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="provider/*"
-          element={
-            <ProtectedRoute allowedRoles={['RESOURCE_PROVIDER']}>
-              <ProviderDashboard />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="volunteer/*"
-          element={
-            <ProtectedRoute allowedRoles={['VOLUNTEER']}>
-              <VolunteerDashboard />
-            </ProtectedRoute>
-          }
-        />
+        {['', 'provider/', 'volunteer/'].map((prefix) => (
+          <Route
+            key={`profile-${prefix}`}
+            path={`${prefix}profile`}
+            element={
+              <ProtectedRoute>
+                <ProfilePage />
+              </ProtectedRoute>
+            }
+          />
+        ))}
+
+        {['', 'provider/', 'volunteer/'].map((prefix) => (
+          <Route
+            key={`notifications-${prefix}`}
+            path={`${prefix}notifications`}
+            element={
+              <ProtectedRoute>
+                <NotificationsPage />
+              </ProtectedRoute>
+            }
+          />
+        ))}
+        {['provider', 'provider/available', 'provider/allocations', 'provider/inventory', 'provider/history'].map((segment) => (
+          <Route
+            key={segment}
+            path={segment}
+            element={
+              <ProtectedRoute allowedRoles={['RESOURCE_PROVIDER']}>
+                <ProviderDashboard />
+              </ProtectedRoute>
+            }
+          />
+        ))}
+        {['volunteer', 'volunteer/assignments', 'volunteer/history'].map((segment) => (
+          <Route
+            key={segment}
+            path={segment}
+            element={
+              <ProtectedRoute allowedRoles={['VOLUNTEER']}>
+                <VolunteerDashboard />
+              </ProtectedRoute>
+            }
+          />
+        ))}
         {['users', 'requests', 'resources', 'incidents', 'escalations', 'analytics', 'audit', 'map'].map((segment) => (
           <Route
             key={segment}

@@ -11,6 +11,8 @@ import org.springframework.data.mongodb.core.index.Indexed;
 import org.springframework.data.mongodb.core.mapping.Document;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 
 @Data
 @NoArgsConstructor
@@ -41,8 +43,19 @@ public class Allocation {
 
     private Instant acceptedAt;
     private Instant rejectedAt;
+    private Instant pickedUpAt;
+    private Instant inTransitAt;
     private Instant dispatchedAt;
     private Instant completedAt;
+
+    /** Delivery proof. The file name and type stay internal to the server. */
+    private String proofFileName;
+    private String proofContentType;
+    private String problemReport;
+
+    /** Every status change, oldest first. This is the delivery status history. */
+    @Builder.Default
+    private List<StatusEvent> statusHistory = new ArrayList<>();
 
     private String deliveryInstructions;
     private String pickupAddress;
@@ -56,5 +69,17 @@ public class Allocation {
     @LastModifiedDate
     private Instant updatedAt;
 
-    public enum AllocationStatus { PENDING, ACCEPTED, REJECTED, DISPATCHED, COMPLETED, CANCELLED }
+    public enum AllocationStatus {
+        PENDING, ACCEPTED, PICKED_UP, IN_TRANSIT, DISPATCHED, COMPLETED, REJECTED, CANCELLED
+    }
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class StatusEvent {
+        private String status;
+        private Instant at;
+        private String by;
+    }
 }

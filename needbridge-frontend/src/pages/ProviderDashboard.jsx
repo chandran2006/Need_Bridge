@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Plus, Search, Package, MapPin, Clock, RefreshCw, Truck, CheckCircle, X, ChevronDown } from 'lucide-react';
 import { resourceAPI, matchingAPI, notificationAPI } from '../services/api';
@@ -9,11 +9,17 @@ import { useToast } from '../components/Toast';
 import { PageHeader, Card, StatusBadge, Badge, EmptyState, KpiCard } from '../components/Common';
 import { Modal, ConfirmDialog } from '../components/Modal';
 import { formatDate, formatDistance, CATEGORIES, unitKey } from '../utils/helpers';
+import { AvailableRequests, ProviderAllocations, InventoryTable, ProviderHistory } from './provider/ProviderSections';
 
 export const ProviderDashboard = () => {
   const { user } = useAuth();
+  const location = useLocation();
   const toast = useToast();
   const { t } = useTranslation();
+
+  const section = location.pathname
+    .replace(/^\/dashboard\/provider\/?/, '')
+    .split('/')[0] || 'resources';
 
   const [resources, setResources] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -137,6 +143,54 @@ export const ProviderDashboard = () => {
       toast.error(t('dashboard.failedAvailability'));
     }
   };
+
+  if (section === 'available') {
+    return (
+      <div className="space-y-6">
+        <PageHeader
+          title="Available Requests"
+          description="Open emergency requests your current stock can serve"
+        />
+        <AvailableRequests />
+      </div>
+    );
+  }
+
+  if (section === 'allocations') {
+    return (
+      <div className="space-y-6">
+        <PageHeader
+          title="Allocations"
+          description="Your reservations, from incoming to delivered"
+        />
+        <ProviderAllocations />
+      </div>
+    );
+  }
+
+  if (section === 'inventory') {
+    return (
+      <div className="space-y-6">
+        <PageHeader
+          title="Inventory"
+          description="Total, available, reserved, dispatched and verified quantities"
+        />
+        <InventoryTable />
+      </div>
+    );
+  }
+
+  if (section === 'history') {
+    return (
+      <div className="space-y-6">
+        <PageHeader
+          title="Delivery history"
+          description="Completed, rejected and cancelled allocations"
+        />
+        <ProviderHistory />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

@@ -72,11 +72,12 @@ Create body:
 | GET | `/matching/{requestId}/candidates` | signed in | Same, read-only |
 | POST | `/matching/allocations` | provider (own stock), admin | Atomic reservation; `400 Insufficient resource quantity available` when short |
 | GET | `/matching/allocations` | provider, admin | Provider's allocations |
+| GET | `/allocations` | signed in | The caller's own delivery work: admin all, provider own stock, volunteer its assignments plus open `PENDING` deliveries; other roles get an empty list. The dashboards read this |
 | GET | `/allocations/{id}` | admin, provider, volunteer, request owner | One allocation |
-| PATCH | `/allocations/{id}/accept` | volunteer (self), admin | `PENDING` → `ACCEPTED` |
+| PATCH | `/allocations/{id}/accept` | volunteer (self), admin | `PENDING` → `ACCEPTED`; a delivery assigned to another volunteer returns `403` |
 | PATCH | `/allocations/{id}/reject` | provider, admin | `PENDING` → `REJECTED`, reservation released |
-| PATCH | `/allocations/{id}/dispatch` | volunteer, provider, admin | `ACCEPTED` → `DISPATCHED`, reserved → dispatched |
-| PATCH | `/allocations/{id}/complete` | volunteer, admin, owning provider | `DISPATCHED` → `COMPLETED`, creates a pending fulfilment |
+| PATCH | `/allocations/{id}/dispatch` | assigned volunteer, owning provider, admin | `ACCEPTED` → `DISPATCHED`, reserved → dispatched |
+| PATCH | `/allocations/{id}/complete` | assigned volunteer, owning provider, admin | `DISPATCHED` → `COMPLETED`, creates a pending fulfilment |
 
 Allocation statuses: `PENDING`, `ACCEPTED`, `REJECTED`, `DISPATCHED`, `COMPLETED`, `CANCELLED`.
 

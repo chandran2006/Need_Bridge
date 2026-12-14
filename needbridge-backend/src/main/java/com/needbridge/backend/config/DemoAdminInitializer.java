@@ -87,6 +87,11 @@ public class DemoAdminInitializer implements CommandLineRunner {
                     existing.setPassword(passwordEncoder.encode(password));
                     existing.setVerified(true);
                     existing.setVerificationStatus("VERIFIED");
+                    if (role == Role.RESOURCE_PROVIDER
+                            && (existing.getProviderProfile() == null
+                            || !existing.getProviderProfile().isActive())) {
+                        existing.setProviderProfile(activeProviderProfile());
+                    }
                     userRepository.save(existing);
                     log.info("Demo account '{}' refreshed from environment.", username);
                 }
@@ -103,7 +108,25 @@ public class DemoAdminInitializer implements CommandLineRunner {
                 .verificationStatus("VERIFIED")
                 .build();
 
+        if (role == Role.RESOURCE_PROVIDER) {
+            user.setProviderProfile(activeProviderProfile());
+        }
+
         userRepository.save(user);
         log.info("Demo {} account '{}' created.", role, username);
+    }
+
+    /**
+     * The demo provider needs an active provider profile, because adding stock
+     * is allowed only for an active provider. Real sign-ups still wait for an
+     * administrator to verify them.
+     */
+    private User.ProviderProfile activeProviderProfile() {
+        User.ProviderProfile profile = new User.ProviderProfile();
+        profile.setOrganizationName("Demo Relief Supplies");
+        profile.setContactPerson("Demo Provider");
+        profile.setVerificationStatus("VERIFIED");
+        profile.setActive(true);
+        return profile;
     }
 }

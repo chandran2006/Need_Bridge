@@ -71,13 +71,13 @@ Demo accounts appear on the login page when `VITE_SHOW_DEMO_LOGIN` is not `false
 
 ```bash
 cd needbridge-backend
-mvn -q clean package                                  # 56 tests
+mvn -q clean package                                  # 82 tests
 node scripts/realtime-cross-role-check.mjs            # 39 checks, 4 accounts + outsider + reconnect
 node scripts/security-ownership-check.mjs             # 12 checks
 cd ../needbridge-frontend && npx vite build
 ```
 
-Current evidence: backend 56/56 tests, cross-role 39/39, ownership 12/12, AI 53 tests, frontend build clean. Details in [NEEDBRIDGE_TEST_REPORT.md](docs/NEEDBRIDGE_TEST_REPORT.md).
+Current evidence: backend 82/82 tests, cross-role 39/39, ownership 15/15, cross-dashboard flow 27/27, AI 53 tests, frontend build clean. Details in [NEEDBRIDGE_TEST_REPORT.md](docs/NEEDBRIDGE_TEST_REPORT.md).
 
 ## Roles at a glance
 

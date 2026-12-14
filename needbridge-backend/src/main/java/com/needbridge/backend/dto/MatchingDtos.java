@@ -65,6 +65,8 @@ public class MatchingDtos {
         String status;
         Instant acceptedAt;
         Instant rejectedAt;
+        Instant pickedUpAt;
+        Instant inTransitAt;
         Instant dispatchedAt;
         Instant completedAt;
         String deliveryInstructions;
@@ -72,6 +74,9 @@ public class MatchingDtos {
         String deliveryAddress;
         String notes;
         String rejectionReason;
+        String proofUrl;
+        String problemReport;
+        List<Allocation.StatusEvent> statusHistory;
     }
 
     @Data

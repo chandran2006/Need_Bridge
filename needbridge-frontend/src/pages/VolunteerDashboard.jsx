@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 import { MapPin, Clock, Package, CheckCircle, Truck, ChevronRight, Navigation } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { allocationAPI, notificationAPI } from '../services/api';
@@ -8,11 +9,17 @@ import { useToast } from '../components/Toast';
 import { PageHeader, Card, StatusBadge, Badge, EmptyState, KpiCard } from '../components/Common';
 import { Modal } from '../components/Modal';
 import { formatDate, formatStatus } from '../utils/helpers';
+import { VolunteerAssignments } from './volunteer/VolunteerSections';
 
 export const VolunteerDashboard = () => {
   const { user } = useAuth();
+  const location = useLocation();
   const toast = useToast();
   const { t } = useTranslation();
+
+  const section = location.pathname
+    .replace(/^\/dashboard\/volunteer\/?/, '')
+    .split('/')[0] || 'overview';
 
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -46,10 +53,10 @@ export const VolunteerDashboard = () => {
   const loadTasks = async (silent = false) => {
     try {
       if (!silent) setLoading(true);
-      const response = await allocationAPI.getProviderAllocations({ page: 0, size: 50 });
+      const response = await allocationAPI.getMine({ page: 0, size: 50 });
       setTasks(response.data.content || []);
     } catch (err) {
-      if (!silent) toast.error(t('dashboard.failedLoadTasks'));
+      if (!silent) toast.error(err.response?.data?.error || t('dashboard.failedLoadTasks'));
     } finally {
       if (!silent) setLoading(false);
     }
@@ -81,17 +88,7 @@ export const VolunteerDashboard = () => {
       toast.success(t('dashboard.taskAccepted'));
       loadTasks();
     } catch (err) {
-      toast.error(t('dashboard.failedAccept'));
-    }
-  };
-
-  const handleRejectTask = async (id) => {
-    try {
-      await allocationAPI.reject(id, 'Volunteer declined');
-      toast.success(t('dashboard.taskRejected'));
-      loadTasks();
-    } catch (err) {
-      toast.error(t('dashboard.failedReject'));
+      toast.error(err.response?.data?.error || t('dashboard.failedAccept'));
     }
   };
 
@@ -125,6 +122,30 @@ export const VolunteerDashboard = () => {
       default: return [];
     }
   };
+
+  if (section === 'assignments') {
+    return (
+      <div className="space-y-6">
+        <PageHeader
+          title="My Assignments"
+          description="Open deliveries you can take, and the work assigned to you"
+        />
+        <VolunteerAssignments mode="all" />
+      </div>
+    );
+  }
+
+  if (section === 'history') {
+    return (
+      <div className="space-y-6">
+        <PageHeader
+          title="Delivery history"
+          description="Completed and cancelled deliveries"
+        />
+        <VolunteerAssignments mode="history" />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -241,12 +262,6 @@ export const VolunteerDashboard = () => {
                         className="px-3 py-1.5 bg-emerald-700 text-white rounded-lg text-xs font-medium hover:bg-emerald-800 transition-colors"
                       >
                         {t('dashboard.accept')}
-                      </button>
-                      <button
-                        onClick={(e) => { e.stopPropagation(); handleRejectTask(task.id); }}
-                        className="px-3 py-1.5 bg-slate-300 text-slate-600 rounded-lg text-xs font-medium hover:bg-slate-400 transition-colors"
-                      >
-                        {t('dashboard.reject')}
                       </button>
                     </>
                   )}

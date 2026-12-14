@@ -8,6 +8,7 @@ import com.needbridge.backend.repository.UserRepository;
 import com.needbridge.backend.security.JwtService;
 import com.needbridge.backend.service.ResourceMatchingService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
@@ -23,6 +24,30 @@ public class AllocationController {
     private final UserRepository userRepository;
     private final RequestRepository requestRepository;
     private final JwtService jwtService;
+
+    /**
+     * The allocations that belong to the signed-in user. An admin sees all,
+     * a provider sees its own stock, and a volunteer sees its assignments plus
+     * the open PENDING deliveries. The dashboard reads this list, so it never
+     * needs the provider-only endpoint.
+     */
+    @GetMapping
+    public ResponseEntity<?> getMyAllocations(Authentication authentication,
+                                              @RequestParam(defaultValue = "0") int page,
+                                              @RequestParam(defaultValue = "20") int size) {
+        if (authentication == null) return ResponseEntity.status(401).body(Map.of("error", "Not authenticated"));
+
+        User user = userRepository.findByUsername(authentication.getName()).orElse(null);
+        if (user == null) return ResponseEntity.status(401).body(Map.of("error", "User not found"));
+
+        Page<?> allocations = matchingService.getAllocationsForUser(user, page, size);
+        return ResponseEntity.ok(Map.of(
+                "content", allocations.getContent(),
+                "page", allocations.getNumber(),
+                "size", allocations.getSize(),
+                "total_elements", allocations.getTotalElements(),
+                "total_pages", allocations.getTotalPages()));
+    }
 
     /**
      * One allocation. Only the parties of this allocation may read it:
@@ -64,6 +89,14 @@ public class AllocationController {
         boolean isAdmin = user.getRoles().contains(Role.ADMIN);
         if (!isAdmin && !user.getRoles().contains(Role.VOLUNTEER)) {
             return ResponseEntity.status(403).body(Map.of("error", "Only a volunteer can accept a delivery"));
+        }
+
+        var existing = matchingService.getAllocation(id);
+        if (existing == null) return ResponseEntity.notFound().build();
+        if (!isAdmin && existing.getVolunteerId() != null
+                && !existing.getVolunteerId().equals(user.getId())) {
+            return ResponseEntity.status(403)
+                    .body(Map.of("error", "Delivery is assigned to another volunteer"));
         }
 
         // A volunteer always accepts for themselves. Only an admin may assign
@@ -116,6 +149,18 @@ public class AllocationController {
             return ResponseEntity.status(403).body(Map.of("error", "Not authorized"));
         }
 
+        // Only the assigned volunteer or the provider that owns the stock may
+        // dispatch this delivery. An admin may dispatch any delivery.
+        if (!user.getRoles().contains(Role.ADMIN)) {
+            var existing = matchingService.getAllocation(id);
+            if (existing == null) return ResponseEntity.notFound().build();
+            boolean isAssignee = user.getId().equals(existing.getVolunteerId());
+            boolean isOwner = user.getId().equals(existing.getProviderId());
+            if (!isAssignee && !isOwner) {
+                return ResponseEntity.status(403).body(Map.of("error", "Not authorized for this delivery"));
+            }
+        }
+
         try {
             var allocation = matchingService.dispatchAllocation(id);
             return ResponseEntity.ok(allocation);
@@ -133,13 +178,15 @@ public class AllocationController {
 
         if (user == null) return ResponseEntity.status(401).body(Map.of("error", "User not found"));
 
-        boolean hasDeliveryRole = user.getRoles().contains(Role.VOLUNTEER) || user.getRoles().contains(Role.ADMIN);
-        if (!hasDeliveryRole) {
-            // A provider may complete only its own allocation.
+        // The assigned volunteer and the provider that owns the stock may
+        // complete this delivery. An admin may complete any delivery.
+        if (!user.getRoles().contains(Role.ADMIN)) {
             var existing = matchingService.getAllocation(id);
-            boolean ownsAllocation = existing != null && user.getId().equals(existing.getProviderId());
-            if (!ownsAllocation) {
-                return ResponseEntity.status(403).body(Map.of("error", "Not authorized"));
+            if (existing == null) return ResponseEntity.notFound().build();
+            boolean isAssignee = user.getId().equals(existing.getVolunteerId());
+            boolean isOwner = user.getId().equals(existing.getProviderId());
+            if (!isAssignee && !isOwner) {
+                return ResponseEntity.status(403).body(Map.of("error", "Not authorized for this delivery"));
             }
         }
 

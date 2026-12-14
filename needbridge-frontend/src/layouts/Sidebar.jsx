@@ -2,7 +2,7 @@ import { NavLink } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   Home, Package, Box, Users, Settings, AlertTriangle,
-  Map, BarChart3, MessageSquare, FileText, LayoutDashboard
+  Map, BarChart3, MessageSquare, FileText, LayoutDashboard, Truck, MapPin
 } from 'lucide-react';
 
 const roleNavigation = {
@@ -22,15 +22,16 @@ const roleNavigation = {
   REQUESTER: [
     { path: '/dashboard', labelKey: 'dashboard.myRequests', icon: LayoutDashboard, end: true },
     { path: '/dashboard/new', labelKey: 'dashboard.newRequest', icon: Home },
+    { path: '/dashboard/tracking', label: 'Delivery Tracking', icon: Truck },
     { path: '/dashboard/history', labelKey: 'dashboard.history', icon: FileText },
     { path: '/dashboard/notifications', labelKey: 'common.notifications', icon: MessageSquare },
     { path: '/dashboard/profile', labelKey: 'dashboard.profile', icon: Settings },
   ],
   RESOURCE_PROVIDER: [
     { path: '/dashboard/provider', labelKey: 'dashboard.myResources', icon: Box, end: true },
-    { path: '/dashboard/provider/inventory', labelKey: 'dashboard.inventory', icon: Package },
+    { path: '/dashboard/provider/available', label: 'Available Requests', icon: MapPin },
     { path: '/dashboard/provider/allocations', labelKey: 'dashboard.allocations', icon: Users },
-    { path: '/dashboard/provider/matching', labelKey: 'dashboard.matching', icon: Map },
+    { path: '/dashboard/provider/inventory', labelKey: 'dashboard.inventory', icon: Package },
     { path: '/dashboard/provider/history', labelKey: 'dashboard.history', icon: FileText },
     { path: '/dashboard/provider/notifications', labelKey: 'common.notifications', icon: MessageSquare },
     { path: '/dashboard/provider/profile', labelKey: 'dashboard.profile', icon: Settings },
@@ -84,7 +85,7 @@ export const Sidebar = ({ user, currentPath, onNavigate }) => {
               }`}
             >
               <Icon size={20} className={isActive ? 'text-primary' : 'text-slate-400'} />
-              <span className="text-sm">{t(item.labelKey)}</span>
+              <span className="text-sm">{item.labelKey ? t(item.labelKey) : item.label}</span>
             </NavLink>
           );
         })}

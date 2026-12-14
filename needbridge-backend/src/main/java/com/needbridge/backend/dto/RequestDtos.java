@@ -71,6 +71,39 @@ public class RequestDtos {
         List<String> duplicateCandidates;
     }
 
+    /**
+     * One requirement of an open request, seen by an eligible provider.
+     * No requester contact information and no exact coordinates are included.
+     */
+    @Data
+    @Builder
+    public static class AvailableRequirement {
+        String requirementId;
+        String category;
+        String itemName;
+        int requiredQuantity;
+        int fulfilledQuantity;
+        int remainingQuantity;
+        String unit;
+        int yourAvailableQuantity;
+    }
+
+    /** An open request the provider can serve with its current stock. */
+    @Data
+    @Builder
+    public static class AvailableRequestResponse {
+        String id;
+        String title;
+        String category;
+        String locationDescription;
+        Request.Priority priority;
+        double priorityScore;
+        Request.RequestStatus status;
+        String verificationStatus;
+        Instant createdAt;
+        List<AvailableRequirement> requirements;
+    }
+
     @Data
     public static class UpdateRequestRequest {
         String title;
