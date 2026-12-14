@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { Users, Package, AlertTriangle, CheckCircle, Clock, BarChart3, FileText, Search, Filter, Shield, Grid, List, Map, MessageSquare, Settings } from 'lucide-react';
 import { adminAPI, requestAPI, resourceAPI, notificationAPI, adminAuthAPI } from '../services/api';
 import { useAuth } from '../context/AuthContext';
-import { useRealtimeEvent } from '../context/RealtimeContext';
+import { useRealtimeEvent, useRealtimeReconnect } from '../context/RealtimeContext';
 import { useToast } from '../components/Toast';
 import { PageHeader, Card, StatusBadge, Badge, EmptyState, KpiCard, DataTable, LoadingSkeleton } from '../components/Common';
 import { Modal, ConfirmDialog } from '../components/Modal';
@@ -269,6 +269,12 @@ export const AdminDashboard = () => {
       toast.error(err.response?.data?.error || t('admin.failedVerify'));
     }
   };
+
+  // After a reconnect, fetch what was missed while the socket was down.
+  useRealtimeReconnect(() => {
+    loadDashboard(true);
+    loadNotifications();
+  });
 
   // Live admin feed: every saved change updates the counters and open tab.
   useRealtimeEvent((event) => {

@@ -171,8 +171,11 @@ class RealtimeClient {
     const safeEvent = {
       eventId: event.eventId || null,
       eventType: event.eventType,
+      entityType: event.entityType || null,
       entityId: event.entityId || null,
       status: event.status || null,
+      version: typeof event.version === 'number' ? event.version : null,
+      audience: event.audience || null,
       timestamp: event.timestamp || null,
       data: event.data && typeof event.data === 'object' ? event.data : {},
       destination,

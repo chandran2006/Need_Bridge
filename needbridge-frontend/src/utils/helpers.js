@@ -104,6 +104,18 @@ export const getStatusColor = (status) => {
   return colorMap[status] || 'status-low';
 };
 
+/**
+ * Route for the record a notification points at.
+ * Request notifications open the related request; anything else falls back
+ * to the notification list.
+ */
+export const notificationLink = (notification) => {
+  if (notification?.referenceId && notification.referenceType === 'REQUEST') {
+    return `/dashboard/requests/${notification.referenceId}`;
+  }
+  return '/dashboard/notifications';
+};
+
 export const truncateText = (text, maxLength) => {
   if (!text) return '';
   if (text.length <= maxLength) return text;

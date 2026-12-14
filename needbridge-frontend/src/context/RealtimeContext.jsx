@@ -27,6 +27,20 @@ export const useRealtimeEvent = (handler) => {
 };
 
 /**
+ * Runs the handler once after the socket comes back, so a dashboard can fetch
+ * the authoritative REST data it missed while it was offline.
+ */
+export const useRealtimeReconnect = (handler) => {
+  const { reconnectedAt } = useRealtime();
+  const ref = useRef(handler);
+  ref.current = handler;
+
+  useEffect(() => {
+    if (reconnectedAt) ref.current();
+  }, [reconnectedAt]);
+};
+
+/**
  * Connects the socket after login and disconnects on logout.
  * Subscribes to the topics the backend allows for this user's role.
  */

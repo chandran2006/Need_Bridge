@@ -26,7 +26,8 @@ public class ResourceService {
 
     private final ResourceRepository resourceRepository;
     private final AllocationRepository allocationRepository;
-    private final SimpMessagingTemplate messagingTemplate;
+    private final com.needbridge.backend.repository.UserRepository userRepository;
+    private final com.needbridge.backend.realtime.RealtimePublisher realtimePublisher;
 
     public ResourceResponse createResource(String providerId, CreateResourceRequest request) {
         Resource resource = new Resource();
@@ -50,7 +51,32 @@ public class ResourceService {
         resource.setCreatedAt(Instant.now());
         resource.setUpdatedAt(Instant.now());
 
-        return toResponse(resourceRepository.save(resource));
+        Resource saved = resourceRepository.save(resource);
+        publishResource("RESOURCE_UPDATED", saved, saved.getProviderId());
+        return toResponse(saved);
+    }
+
+    /** Sends the resource change to admins and to the provider who owns it. */
+    private void publishResource(String eventType, Resource resource, String providerId) {
+        Map<String, Object> payload = Map.of(
+                "resourceId", resource.getId(),
+                "category", resource.getCategory() != null ? resource.getCategory() : "",
+                "itemName", resource.getItemName() != null ? resource.getItemName() : "",
+                "availableQuantity", resource.getAvailableQuantity(),
+                "reservedQuantity", resource.getReservedQuantity(),
+                "dispatchedQuantity", resource.getDispatchedQuantity(),
+                "status", resource.getStatus() != null ? resource.getStatus().name() : "AVAILABLE",
+                "verified", resource.isVerified());
+        String status = resource.getStatus() != null ? resource.getStatus().name() : "AVAILABLE";
+        realtimePublisher.toAdmin(eventType, resource.getId(), status, payload);
+        resourceProviderUsername(providerId)
+                .ifPresent(username -> realtimePublisher.toUser(username, eventType, resource.getId(), status, payload));
+    }
+
+    private java.util.Optional<String> resourceProviderUsername(String providerId) {
+        if (providerId == null) return java.util.Optional.empty();
+        return userRepository.findById(providerId)
+                .map(com.needbridge.backend.model.User::getUsername);
     }
 
     public Page<ResourceResponse> getByProviderId(String providerId, int page, int size) {
@@ -97,7 +123,9 @@ public class ResourceService {
         }
         resource.setUpdatedAt(Instant.now());
 
-        return toResponse(resourceRepository.save(resource));
+        Resource saved = resourceRepository.save(resource);
+        publishResource("RESOURCE_UPDATED", saved, saved.getProviderId());
+        return toResponse(saved);
     }
 
     @Transactional
@@ -112,13 +140,10 @@ public class ResourceService {
         }
         resource.setUpdatedAt(Instant.now());
 
-        messagingTemplate.convertAndSend("/topic/resources", Map.of(
-                "type", "RESOURCE_STATUS_CHANGED",
-                "resourceId", id,
-                "status", status
-        ));
-
-        return toResponse(resourceRepository.save(resource));
+        // Save first, then publish. A socket failure must not undo the change.
+        Resource saved = resourceRepository.save(resource);
+        publishResource("RESOURCE_AVAILABILITY_CHANGED", saved, saved.getProviderId());
+        return toResponse(saved);
     }
 
     public List<NearbyResourceResponse> findNearbyResources(double longitude, double latitude, double maxDistanceMeters) {

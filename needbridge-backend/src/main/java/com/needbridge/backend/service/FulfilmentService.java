@@ -3,6 +3,7 @@ package com.needbridge.backend.service;
 import com.needbridge.backend.dto.FulfilmentDtos.*;
 import com.needbridge.backend.model.Allocation;
 import com.needbridge.backend.model.Fulfilment;
+import com.needbridge.backend.model.Notification;
 import com.needbridge.backend.model.Request;
 import com.needbridge.backend.model.Requirement;
 import com.needbridge.backend.model.Resource;
@@ -130,6 +131,19 @@ public class FulfilmentService {
                     "status", req.getStatus() != null ? req.getStatus().name() : "PENDING");
             realtimePublisher.toPublic("FULFILMENT_UPDATED", req.getId(),
                     req.getStatus() != null ? req.getStatus().name() : "UPDATED", publicPayload);
+
+            try {
+                notificationService.createNotification(req.getRequesterId(),
+                        Notification.NotificationType.DELIVERY_COMPLETED,
+                        "Delivery verified",
+                        String.format("%d %s verified for your request.",
+                                fulfilment.getDeliveredQuantity(),
+                                fulfilment.getUnit() != null ? fulfilment.getUnit() : "units"),
+                        req.getId(), "REQUEST");
+            } catch (Exception e) {
+                log.warn("Requester notification for fulfilment {} failed: {}",
+                        fulfilment.getId(), e.getMessage());
+            }
         }
         realtimePublisher.toUser(resolveUsername(fulfilment.getProviderId()),
                 "FULFILMENT_UPDATED", fulfilment.getRequestId(), "DELIVERED", payload);

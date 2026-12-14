@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Plus, Search, Package, MapPin, Clock, RefreshCw, Truck, CheckCircle, X, ChevronDown } from 'lucide-react';
 import { resourceAPI, matchingAPI, notificationAPI } from '../services/api';
 import { useAuth } from '../context/AuthContext';
-import { useRealtimeEvent } from '../context/RealtimeContext';
+import { useRealtimeEvent, useRealtimeReconnect } from '../context/RealtimeContext';
 import { useToast } from '../components/Toast';
 import { PageHeader, Card, StatusBadge, Badge, EmptyState, KpiCard } from '../components/Common';
 import { Modal, ConfirmDialog } from '../components/Modal';
@@ -52,6 +52,12 @@ export const ProviderDashboard = () => {
     loadResources();
     loadNotifications();
   }, []);
+
+  // After a reconnect, fetch what was missed while the socket was down.
+  useRealtimeReconnect(() => {
+    loadResources(true);
+    loadNotifications();
+  });
 
   // Live updates for matching requests and this provider's allocations.
   useRealtimeEvent((event) => {
@@ -158,8 +164,8 @@ export const ProviderDashboard = () => {
       </div>
 
       {/* Filters */}
-      <div className="flex flex-row sm:flex-row gap-4">
-        <div className="flex-1 relative">
+      <div className="flex flex-col sm:flex-row gap-4">
+        <div className="flex-1 min-w-0 relative">
           <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
@@ -169,11 +175,11 @@ export const ProviderDashboard = () => {
             className="w-full pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/20"
           />
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2 min-w-0">
           <select
             value={filterCategory}
             onChange={(e) => setFilterCategory(e.target.value)}
-            className="px-4 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-primary"
+            className="flex-1 sm:flex-none min-w-0 px-4 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-primary"
           >
             <option value="">{t('common.allCategories')}</option>
             {CATEGORIES.map(cat => (
@@ -183,7 +189,7 @@ export const ProviderDashboard = () => {
           <select
             value={filterStatus}
             onChange={(e) => setFilterStatus(e.target.value)}
-            className="px-4 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-primary"
+            className="flex-1 sm:flex-none min-w-0 px-4 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-primary"
           >
             <option value="">{t('common.allStatus')}</option>
             <option value="AVAILABLE">{t('status.AVAILABLE')}</option>

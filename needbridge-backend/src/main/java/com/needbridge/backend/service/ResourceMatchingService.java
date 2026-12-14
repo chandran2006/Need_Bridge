@@ -43,6 +43,7 @@ public class ResourceMatchingService {
     private final UserRepository userRepository;
     private final SimpMessagingTemplate messagingTemplate;
     private final com.needbridge.backend.realtime.RealtimePublisher realtimePublisher;
+    private final com.needbridge.backend.service.notification.NotificationService notificationService;
     private final MongoTemplate mongoTemplate;
 
     /**
@@ -310,6 +311,10 @@ public class ResourceMatchingService {
         allocation = allocationRepository.save(allocation);
 
         publishAllocation("ALLOCATION_ACCEPTED", allocation, Map.of());
+        notifyRequester(allocation, com.needbridge.backend.model.Notification.NotificationType.ALLOCATION_ACCEPTED,
+                "Provider accepted your request",
+                String.format("A provider accepted %d %s for your request.",
+                        allocation.getQuantity(), allocation.getUnit() != null ? allocation.getUnit() : "units"));
 
         return toResponse(allocation);
     }
@@ -336,6 +341,10 @@ public class ResourceMatchingService {
         }
 
         publishAllocation("ALLOCATION_REJECTED", allocation, Map.of());
+        notifyRequester(allocation, com.needbridge.backend.model.Notification.NotificationType.ALLOCATION_REJECTED,
+                "Provider declined an allocation",
+                String.format("An allocation of %d %s was declined. Other providers can still help.",
+                        allocation.getQuantity(), allocation.getUnit() != null ? allocation.getUnit() : "units"));
 
         return toResponse(allocation);
     }
@@ -361,6 +370,13 @@ public class ResourceMatchingService {
         }
 
         publishAllocation("RESOURCE_DISPATCHED", allocation, Map.of());
+        notifyRequester(allocation, com.needbridge.backend.model.Notification.NotificationType.DELIVERY_DISPATCHED,
+                "Delivery on the way",
+                String.format("%d %s left the provider and is on the way.",
+                        allocation.getQuantity(), allocation.getUnit() != null ? allocation.getUnit() : "units"));
+        if (allocation.getVolunteerId() != null) {
+            notifyVolunteer(allocation);
+        }
         if (allocation.getVolunteerId() != null) {
             realtimePublisher.toUser(resolveUsername(allocation.getVolunteerId()),
                     "VOLUNTEER_ASSIGNED", allocation.getId(), "DISPATCHED",
@@ -405,6 +421,34 @@ public class ResourceMatchingService {
         publishAllocation("DELIVERY_UPDATED", allocation, Map.of("deliveryState", "COMPLETED"));
 
         return toResponse(allocation);
+    }
+
+    /** Saves a notification for the request owner. Never blocks the main action. */
+    private void notifyRequester(Allocation allocation,
+                                 com.needbridge.backend.model.Notification.NotificationType type,
+                                 String title, String message) {
+        try {
+            requestRepository.findById(allocation.getRequestId())
+                    .map(Request::getRequesterId)
+                    .ifPresent(requesterId -> notificationService.createNotification(
+                            requesterId, type, title, message, allocation.getRequestId(), "REQUEST"));
+        } catch (Exception e) {
+            log.warn("Requester notification for allocation {} failed: {}", allocation.getId(), e.getMessage());
+        }
+    }
+
+    /** Tells the assigned volunteer that the delivery is ready. */
+    private void notifyVolunteer(Allocation allocation) {
+        try {
+            notificationService.createNotification(allocation.getVolunteerId(),
+                    com.needbridge.backend.model.Notification.NotificationType.DELIVERY_DISPATCHED,
+                    "Delivery assigned to you",
+                    String.format("Deliver %d %s for a verified request.",
+                            allocation.getQuantity(), allocation.getUnit() != null ? allocation.getUnit() : "units"),
+                    allocation.getId(), "ALLOCATION");
+        } catch (Exception e) {
+            log.warn("Volunteer notification for allocation {} failed: {}", allocation.getId(), e.getMessage());
+        }
     }
 
     /** Sends an allocation event to every party allowed to see it. */

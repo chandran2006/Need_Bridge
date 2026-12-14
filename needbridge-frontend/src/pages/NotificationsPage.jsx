@@ -3,10 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import { Bell, CheckCheck, Package, Truck, Shield, Clock } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { notificationAPI } from '../services/api';
-import { useRealtimeEvent } from '../context/RealtimeContext';
+import { useRealtimeEvent, useRealtimeReconnect } from '../context/RealtimeContext';
 import { useToast } from '../components/Toast';
 import { PageHeader, Card, Badge, EmptyState } from '../components/Common';
-import { formatDate } from '../utils/helpers';
+import { formatDate, notificationLink } from '../utils/helpers';
 
 const CATEGORY_ICONS = {
   REQUEST: Package,
@@ -46,6 +46,8 @@ export const NotificationsPage = () => {
     if (event?.eventType === 'NOTIFICATION_CREATED') load();
   });
 
+  useRealtimeReconnect(() => load());
+
   const markAsRead = async (notification) => {
     if (notification.read) return;
     try {
@@ -72,11 +74,7 @@ export const NotificationsPage = () => {
 
   const openNotification = async (notification) => {
     await markAsRead(notification);
-    if (notification.referenceId && notification.referenceType === 'REQUEST') {
-      navigate('/dashboard');
-    } else if (notification.referenceId && notification.referenceType === 'ALLOCATION') {
-      navigate('/dashboard');
-    }
+    navigate(notificationLink(notification));
   };
 
   const filtered = notifications.filter((notification) => {

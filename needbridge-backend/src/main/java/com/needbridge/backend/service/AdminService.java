@@ -92,7 +92,18 @@ public class AdminService {
                     .build());
         }
 
-        userRepository.save(user);
+        user = userRepository.save(user);
+
+        // Announce after the save, so a failed write never looks like a success.
+        java.util.Map<String, Object> verificationPayload = new java.util.HashMap<>();
+        verificationPayload.put("userId", user.getId());
+        verificationPayload.put("username", user.getUsername());
+        verificationPayload.put("verified", verified);
+        verificationPayload.put("verificationStatus", user.getVerificationStatus());
+        realtimePublisher.toAdmin("USER_VERIFICATION_UPDATED", user.getId(),
+                user.getVerificationStatus(), verificationPayload);
+        realtimePublisher.toUser(user.getUsername(), "USER_VERIFICATION_UPDATED", user.getId(),
+                user.getVerificationStatus(), verificationPayload);
 
         UserSummary summary = new UserSummary();
         summary.setId(user.getId());
@@ -336,11 +347,11 @@ public class AdminService {
 
         group = duplicateGroupRepository.save(group);
 
-        messagingTemplate.convertAndSend("/topic/duplicates", Map.of(
-                "type", "DUPLICATE_REVIEWED",
-                "duplicateId", id,
-                "decision", decision
-        ));
+        // One event channel only: /topic/admin/events. The old /topic/duplicates
+        // channel had no subscriber, so administrators never saw the result.
+        realtimePublisher.toAdmin("DUPLICATE_REVIEWED", id,
+                group.getStatus() != null ? group.getStatus().name() : "REVIEWED",
+                Map.of("duplicateId", id, "decision", decision == null ? "" : decision));
 
         return group;
     }

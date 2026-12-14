@@ -41,6 +41,7 @@ class FulfilmentServiceTest {
     @Mock JwtService jwtService;
     @Mock NotificationService notificationService;
     @Mock SimpMessagingTemplate messagingTemplate;
+    @Mock com.needbridge.backend.realtime.RealtimePublisher realtimePublisher;
 
     @InjectMocks FulfilmentService service;
 

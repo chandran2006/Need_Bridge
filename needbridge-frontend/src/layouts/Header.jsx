@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { notificationAPI } from '../services/api';
 import { LanguageSelector } from '../components/LanguageSelector';
 import { ThemeToggle } from '../components/ThemeToggle';
-import { formatDate } from '../utils/helpers';
+import { formatDate, notificationLink } from '../utils/helpers';
 import { useRealtime, useRealtimeEvent } from '../context/RealtimeContext';
 
 export const Header = ({ user, onMenuClick, onNavigate }) => {
@@ -210,10 +210,8 @@ export const Header = ({ user, onMenuClick, onNavigate }) => {
                           }`}
                           onClick={() => {
                             markAsRead(notification.id);
-                            if (notification.referenceId) {
-                              setShowNotifications(false);
-                              onNavigate('/dashboard/notifications');
-                            }
+                            setShowNotifications(false);
+                            onNavigate(notificationLink(notification));
                           }}
                           role="menuitem"
                         >

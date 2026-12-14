@@ -7,9 +7,13 @@ import com.needbridge.backend.model.Request;
 import com.needbridge.backend.model.Requirement;
 import com.needbridge.backend.repository.FulfilmentRepository;
 import com.needbridge.backend.repository.RequestRepository;
+import com.needbridge.backend.model.User;
+import com.needbridge.backend.realtime.RealtimePublisher;
 import com.needbridge.backend.repository.UserRepository;
+import com.needbridge.backend.service.notification.NotificationService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -32,8 +36,82 @@ class RequestServiceTest {
     @Mock PriorityAssessmentService priorityAssessmentService;
     @Mock DuplicateDetectionService duplicateDetectionService;
     @Mock AIServiceClient aiServiceClient;
+    @Mock RealtimePublisher realtimePublisher;
+    @Mock NotificationService notificationService;
 
     @InjectMocks RequestService service;
+
+    private Request activeRequest() {
+        Request request = new Request();
+        request.setId("req-1");
+        request.setRequesterId("user-1");
+        request.setTitle("Food for 25 families");
+        request.setCategory("Food");
+        request.setLocationDescription("Hosur");
+        request.setStatus(Request.RequestStatus.ACTIVE);
+        request.setUpdatedAt(Instant.now());
+        request.setRequirements(List.of());
+        return request;
+    }
+
+    @Test
+    void cancelPublishesRequestCancelledOnlyAfterTheSave() {
+        Request request = activeRequest();
+        when(requestRepository.findById("req-1")).thenReturn(Optional.of(request));
+        when(requestRepository.save(any(Request.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(userRepository.findById("user-1"))
+                .thenReturn(Optional.of(User.builder().id("user-1").username("requester").build()));
+
+        service.updateStatus("req-1", "CANCELLED");
+
+        InOrder order = inOrder(requestRepository, realtimePublisher);
+        order.verify(requestRepository).save(any(Request.class));
+        order.verify(realtimePublisher).toAdmin(eq("REQUEST_CANCELLED"), eq("req-1"), eq("CANCELLED"), any());
+        verify(realtimePublisher).toUser(eq("requester"), eq("REQUEST_CANCELLED"), eq("req-1"), eq("CANCELLED"), any());
+    }
+
+    @Test
+    void failedCancelSavePublishesNothing() {
+        Request request = activeRequest();
+        when(requestRepository.findById("req-1")).thenReturn(Optional.of(request));
+        when(requestRepository.save(any(Request.class))).thenThrow(new RuntimeException("write failed"));
+
+        assertThrows(RuntimeException.class, () -> service.updateStatus("req-1", "CANCELLED"));
+
+        verifyNoInteractions(realtimePublisher);
+    }
+
+    @Test
+    void statusChangePublishesRequestUpdatedAfterSave() {
+        Request request = activeRequest();
+        when(requestRepository.findById("req-1")).thenReturn(Optional.of(request));
+        when(requestRepository.save(any(Request.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(userRepository.findById("user-1"))
+                .thenReturn(Optional.of(User.builder().id("user-1").username("requester").build()));
+
+        service.updateStatus("req-1", "IN_PROGRESS");
+
+        InOrder order = inOrder(requestRepository, realtimePublisher);
+        order.verify(requestRepository).save(any(Request.class));
+        order.verify(realtimePublisher).toAdmin(eq("REQUEST_UPDATED"), eq("req-1"), eq("IN_PROGRESS"), any());
+    }
+
+    @Test
+    void editedRequestPublishesAfterSave() {
+        Request request = activeRequest();
+        when(requestRepository.findById("req-1")).thenReturn(Optional.of(request));
+        when(requestRepository.save(any(Request.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(userRepository.findById("user-1"))
+                .thenReturn(Optional.of(User.builder().id("user-1").username("requester").build()));
+
+        UpdateRequestRequest update = new UpdateRequestRequest();
+        update.setTitle("Food for 40 families");
+        service.updateRequest("req-1", update);
+
+        InOrder order = inOrder(requestRepository, realtimePublisher);
+        order.verify(requestRepository).save(any(Request.class));
+        order.verify(realtimePublisher).toAdmin(eq("REQUEST_UPDATED"), eq("req-1"), eq("ACTIVE"), any());
+    }
 
     @Test
     void updateRequestPreservesRequirementIdAndFulfilledQuantity() {

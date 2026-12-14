@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Plus, Search, Filter, MapPin, Clock, Package, AlertTriangle, CheckCircle, X, ChevronDown, MoreVertical } from 'lucide-react';
 import { requestAPI, notificationAPI } from '../services/api';
 import { useAuth } from '../context/AuthContext';
-import { useRealtimeEvent } from '../context/RealtimeContext';
+import { useRealtimeEvent, useRealtimeReconnect } from '../context/RealtimeContext';
 import { useToast } from '../components/Toast';
 import { PageHeader, Card, StatusBadge, Badge, EmptyState, LoadingSkeleton } from '../components/Common';
 import { Modal, ConfirmDialog } from '../components/Modal';
@@ -42,6 +42,12 @@ export const RequesterDashboard = () => {
     loadRequests();
     loadNotifications();
   }, []);
+
+  // After a reconnect, fetch what was missed while the socket was down.
+  useRealtimeReconnect(() => {
+    loadRequests(true);
+    loadNotifications();
+  });
 
   // Live updates: the backend pushes these only for this requester's own data.
   useRealtimeEvent((event) => {

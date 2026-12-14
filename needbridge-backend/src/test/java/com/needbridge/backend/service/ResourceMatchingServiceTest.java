@@ -36,6 +36,8 @@ class ResourceMatchingServiceTest {
     @Mock UserRepository userRepository;
     @Mock SimpMessagingTemplate messagingTemplate;
     @Mock MongoTemplate mongoTemplate;
+    @Mock com.needbridge.backend.realtime.RealtimePublisher realtimePublisher;
+    @Mock com.needbridge.backend.service.notification.NotificationService notificationService;
 
     @InjectMocks ResourceMatchingService service;
 

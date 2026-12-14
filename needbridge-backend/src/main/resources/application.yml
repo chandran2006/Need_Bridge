@@ -1,5 +1,6 @@
 server:
-  port: 8080
+  # Render (and most hosts) set PORT. Without a fallback the app would bind 8080.
+  port: ${PORT:8080}
 
 spring:
   data:
@@ -8,4 +9,11 @@ spring:
       auto-index-creation: false
   mongodb:
     uri: ${MONGO_URI:mongodb://localhost:27017/needbridge}
+
+app:
+  # Background scan for unfulfilled needs. It creates at most one open
+  # escalation per request, so a slow scan cannot spam alerts.
+  unfulfilled:
+    scan-enabled: ${UNFULFILLED_SCAN_ENABLED:true}
+    scan-interval-ms: ${UNFULFILLED_SCAN_INTERVAL_MS:600000}
 

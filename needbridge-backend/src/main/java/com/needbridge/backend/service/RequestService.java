@@ -241,18 +241,107 @@ public class RequestService {
             request.setRequirements(updatedRequirements);
         }
         request.setUpdatedAt(Instant.now());
-        return requestRepository.save(request);
+        // Save first. Providers, volunteers and the requester hear about it after.
+        Request saved = requestRepository.save(request);
+        publishRequestUpdated(saved);
+        return saved;
+    }
+
+    /**
+     * Announces an edited request after the save. Same safe summary as the
+     * create event: no phone number, no exact coordinates, no description body.
+     */
+    private void publishRequestUpdated(Request request) {
+        String status = request.getStatus() != null ? request.getStatus().name() : "PENDING";
+        java.util.Map<String, Object> summary = safeSummary(request, status);
+
+        realtimePublisher.toAdmin("REQUEST_UPDATED", request.getId(), status, summary);
+        realtimePublisher.toRole(Role.RESOURCE_PROVIDER, "REQUEST_UPDATED", request.getId(), status, summary);
+        realtimePublisher.toRole(Role.VOLUNTEER, "REQUEST_UPDATED", request.getId(), status, summary);
+        String owner = userRepository.findById(request.getRequesterId())
+                .map(User::getUsername)
+                .orElse(null);
+        realtimePublisher.toUser(owner, "REQUEST_UPDATED", request.getId(), status, summary);
+
+        java.util.Map<String, Object> publicSummary = new java.util.HashMap<>();
+        publicSummary.put("requestId", request.getId());
+        publicSummary.put("category", request.getCategory() != null ? request.getCategory() : "");
+        publicSummary.put("priority", request.getPriority() != null ? request.getPriority().name() : "MEDIUM");
+        publicSummary.put("area", request.getLocationDescription() != null ? request.getLocationDescription() : "");
+        publicSummary.put("status", status);
+        realtimePublisher.toPublic("REQUEST_UPDATED", request.getId(), status, publicSummary);
+    }
+
+    /** Display-safe fields shared by the request events. */
+    private java.util.Map<String, Object> safeSummary(Request request, String status) {
+        java.util.Map<String, Object> summary = new java.util.HashMap<>();
+        summary.put("requestId", request.getId());
+        summary.put("title", request.getTitle());
+        summary.put("category", request.getCategory() != null ? request.getCategory() : "");
+        summary.put("priority", request.getPriority() != null ? request.getPriority().name() : "MEDIUM");
+        summary.put("status", status);
+        summary.put("area", request.getLocationDescription() != null ? request.getLocationDescription() : "");
+        summary.put("requirementCount", request.getRequirements() != null ? request.getRequirements().size() : 0);
+        return summary;
     }
 
     public Request updateStatus(String id, String status) {
         Request request = requestRepository.findById(id).orElseThrow(() -> new RuntimeException("Request not found"));
+        Request.RequestStatus previousStatus = request.getStatus();
         try {
             request.setStatus(Request.RequestStatus.valueOf(status));
         } catch (Exception e) {
             throw new RuntimeException("Invalid status: " + status);
         }
         request.setUpdatedAt(Instant.now());
-        return requestRepository.save(request);
+        // Save first. Events are published only after a successful database write.
+        Request saved = requestRepository.save(request);
+        if (saved.getStatus() == Request.RequestStatus.CANCELLED
+                && previousStatus != Request.RequestStatus.CANCELLED) {
+            publishRequestCancelled(saved);
+        } else if (saved.getStatus() != previousStatus) {
+            publishRequestUpdated(saved);
+        }
+        return saved;
+    }
+
+    /**
+     * Announces a cancelled request after the save.
+     *
+     * The payload holds display-safe fields only: no contact phone, no exact
+     * coordinates, no description text. Admin, providers, volunteers, the
+     * requester and the public topic all get the same safe summary.
+     */
+    private void publishRequestCancelled(Request request) {
+        String cancelledStatus = Request.RequestStatus.CANCELLED.name();
+        java.util.Map<String, Object> summary = new java.util.HashMap<>();
+        summary.put("requestId", request.getId());
+        summary.put("title", request.getTitle());
+        summary.put("category", request.getCategory() != null ? request.getCategory() : "");
+        summary.put("priority", request.getPriority() != null ? request.getPriority().name() : "MEDIUM");
+        summary.put("status", cancelledStatus);
+        summary.put("area", request.getLocationDescription() != null ? request.getLocationDescription() : "");
+
+        realtimePublisher.toAdmin("REQUEST_CANCELLED", request.getId(), cancelledStatus, summary);
+        realtimePublisher.toRole(Role.RESOURCE_PROVIDER, "REQUEST_CANCELLED", request.getId(), cancelledStatus, summary);
+        realtimePublisher.toRole(Role.VOLUNTEER, "REQUEST_CANCELLED", request.getId(), cancelledStatus, summary);
+        realtimePublisher.toPublic("REQUEST_CANCELLED", request.getId(), cancelledStatus, summary);
+
+        String requesterUsername = userRepository.findById(request.getRequesterId())
+                .map(User::getUsername)
+                .orElse(null);
+        realtimePublisher.toUser(requesterUsername, "REQUEST_CANCELLED", request.getId(), cancelledStatus, summary);
+
+        try {
+            notificationService.notifyAdmins(Notification.NotificationType.NEW_NOTIFICATION,
+                    "Request cancelled",
+                    String.format("%s (%s, %s)", request.getTitle(),
+                            request.getCategory() != null ? request.getCategory() : "uncategorised",
+                            request.getLocationDescription() != null ? request.getLocationDescription() : "no area"),
+                    request.getId(), "REQUEST");
+        } catch (Exception e) {
+            log.warn("Admin notification for cancelled request {} failed: {}", request.getId(), e.getMessage());
+        }
     }
 
     private int getDeliveredQuantity(String requestId, String requirementId) {

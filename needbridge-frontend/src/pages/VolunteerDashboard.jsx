@@ -3,7 +3,7 @@ import { MapPin, Clock, Package, CheckCircle, Truck, ChevronRight, Navigation } 
 import { useTranslation } from 'react-i18next';
 import { allocationAPI, notificationAPI } from '../services/api';
 import { useAuth } from '../context/AuthContext';
-import { useRealtimeEvent } from '../context/RealtimeContext';
+import { useRealtimeEvent, useRealtimeReconnect } from '../context/RealtimeContext';
 import { useToast } from '../components/Toast';
 import { PageHeader, Card, StatusBadge, Badge, EmptyState, KpiCard } from '../components/Common';
 import { Modal } from '../components/Modal';
@@ -26,6 +26,12 @@ export const VolunteerDashboard = () => {
     loadTasks();
     loadNotifications();
   }, []);
+
+  // After a reconnect, fetch what was missed while the socket was down.
+  useRealtimeReconnect(() => {
+    loadTasks(true);
+    loadNotifications();
+  });
 
   // Live updates for delivery opportunities and assignments.
   useRealtimeEvent((event) => {
@@ -134,7 +140,7 @@ export const VolunteerDashboard = () => {
       />
 
       {/* Stats */}
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
         <KpiCard title={t('dashboard.pendingTasks')} value={stats.pending} icon={Clock} color="bg-amber-100" />
         <KpiCard title={t('common.dispatched')} value={stats.dispatched} icon={Truck} color="bg-blue-100" />
         <KpiCard title={t('dashboard.completed')} value={stats.completed} icon={CheckCircle} color="bg-emerald-100" />

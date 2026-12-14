@@ -15,6 +15,7 @@ import { AdminDashboard } from './pages/AdminDashboard';
 import { AdminLoginPage } from './pages/AdminLoginPage';
 import { AdminSetupPage } from './pages/AdminSetupPage';
 import { NotificationsPage } from './pages/NotificationsPage';
+import { RequestDetailPage } from './pages/RequestDetailPage';
 
 function ProtectedRoute({ children, allowedRoles }) {
   const { user, loading } = useAuth();
@@ -103,6 +104,14 @@ function AppRoutes() {
           element={
             <ProtectedRoute allowedRoles={['REQUESTER']}>
               <RequesterDashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="requests/:id"
+          element={
+            <ProtectedRoute>
+              <RequestDetailPage />
             </ProtectedRoute>
           }
         />
