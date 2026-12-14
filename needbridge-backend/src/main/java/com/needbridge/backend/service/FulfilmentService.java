@@ -151,6 +151,10 @@ public class FulfilmentService {
         return toResponse(fulfilment);
     }
 
+    public FulfilmentResponse getById(String id) {
+        return fulfilmentRepository.findById(id).map(this::toResponse).orElse(null);
+    }
+
     public Page<FulfilmentResponse> getByRequestId(String requestId, int page, int size) {
         Page<Fulfilment> fulfilments = fulfilmentRepository.findByRequestId(requestId, PageRequest.of(page, size));
         return fulfilments.map(this::toResponse);

@@ -13,4 +13,5 @@ public interface AuditLogRepository extends MongoRepository<AuditLog, String> {
     Page<AuditLog> findByUserId(String userId, Pageable pageable);
     Page<AuditLog> findByResourceType(String resourceType, Pageable pageable);
     List<AuditLog> findTop100ByOrderByCreatedAtDesc();
+    List<AuditLog> findByResourceTypeAndResourceIdOrderByCreatedAtAsc(String resourceType, String resourceId);
 }

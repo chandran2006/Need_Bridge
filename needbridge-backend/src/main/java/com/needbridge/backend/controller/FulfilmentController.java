@@ -3,6 +3,8 @@ package com.needbridge.backend.controller;
 import com.needbridge.backend.dto.FulfilmentDtos.*;
 import com.needbridge.backend.model.Role;
 import com.needbridge.backend.model.User;
+import com.needbridge.backend.model.Request;
+import com.needbridge.backend.repository.RequestRepository;
 import com.needbridge.backend.repository.UserRepository;
 import com.needbridge.backend.security.JwtService;
 import com.needbridge.backend.service.FulfilmentService;
@@ -23,6 +25,7 @@ public class FulfilmentController {
 
     private final FulfilmentService fulfilmentService;
     private final UserRepository userRepository;
+    private final RequestRepository requestRepository;
     private final JwtService jwtService;
 
     @GetMapping
@@ -32,9 +35,29 @@ public class FulfilmentController {
                                               @RequestParam(defaultValue = "20") int size) {
         if (authentication == null) return ResponseEntity.status(401).body(Map.of("error", "Not authenticated"));
 
+        User user = userRepository.findByUsername(authentication.getName()).orElse(null);
+        if (user == null) return ResponseEntity.status(401).body(Map.of("error", "User not found"));
+
         Page<FulfilmentResponse> fulfilments = fulfilmentService.getByRequestId(requestId, page, size);
+        boolean isAdmin = user.getRoles().contains(Role.ADMIN);
+        boolean isOwner = requestRepository.findById(requestId)
+                .map(Request::getRequesterId)
+                .map(user.getId()::equals)
+                .orElse(false);
+
+        List<FulfilmentResponse> content = fulfilments.getContent();
+        if (!isAdmin && !isOwner) {
+            // A provider may read only its own delivery records.
+            content = content.stream()
+                    .filter(fulfilment -> user.getId().equals(fulfilment.getProviderId()))
+                    .toList();
+            if (content.isEmpty()) {
+                return ResponseEntity.status(403).body(Map.of("error", "Not authorized for this request"));
+            }
+        }
+
         return ResponseEntity.ok(Map.of(
-                "content", fulfilments.getContent(),
+                "content", content,
                 "page", fulfilments.getNumber(),
                 "size", fulfilments.getSize(),
                 "total_elements", fulfilments.getTotalElements(),
@@ -84,7 +107,24 @@ public class FulfilmentController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<?> getFulfilmentById(@PathVariable String id) {
-        return ResponseEntity.notFound().build();
+    public ResponseEntity<?> getFulfilmentById(@PathVariable String id, Authentication authentication) {
+        if (authentication == null) return ResponseEntity.status(401).body(Map.of("error", "Not authenticated"));
+
+        FulfilmentResponse fulfilment = fulfilmentService.getById(id);
+        if (fulfilment == null) return ResponseEntity.notFound().build();
+
+        User user = userRepository.findByUsername(authentication.getName()).orElse(null);
+        if (user == null) return ResponseEntity.status(401).body(Map.of("error", "User not found"));
+
+        boolean isAdmin = user.getRoles().contains(Role.ADMIN);
+        boolean isProvider = user.getId().equals(fulfilment.getProviderId());
+        boolean isOwner = requestRepository.findById(fulfilment.getRequestId())
+                .map(Request::getRequesterId)
+                .map(user.getId()::equals)
+                .orElse(false);
+        if (!isAdmin && !isProvider && !isOwner) {
+            return ResponseEntity.status(403).body(Map.of("error", "Not authorized"));
+        }
+        return ResponseEntity.ok(fulfilment);
     }
 }

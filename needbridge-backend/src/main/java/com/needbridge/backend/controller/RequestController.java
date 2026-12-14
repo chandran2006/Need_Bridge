@@ -6,6 +6,10 @@ import com.needbridge.backend.model.Request;
 import com.needbridge.backend.model.Requirement;
 import com.needbridge.backend.model.Role;
 import com.needbridge.backend.model.User;
+import com.needbridge.backend.model.Allocation;
+import com.needbridge.backend.model.AuditLog;
+import com.needbridge.backend.repository.AllocationRepository;
+import com.needbridge.backend.repository.AuditLogRepository;
 import com.needbridge.backend.repository.RequestRepository;
 import com.needbridge.backend.repository.UserRepository;
 import com.needbridge.backend.security.JwtService;
@@ -37,6 +41,8 @@ public class RequestController {
     private final DuplicateDetectionService duplicateDetectionService;
     private final AuditLogService auditLogService;
     private final UserRepository userRepository;
+    private final AllocationRepository allocationRepository;
+    private final AuditLogRepository auditLogRepository;
     private final JwtService jwtService;
 
     @PostMapping
@@ -105,12 +111,24 @@ public class RequestController {
         if (request == null) return ResponseEntity.notFound().build();
         User user = getCurrentUser(authentication);
         if (user == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "User not found"));
-        boolean authorized = user.getRoles().contains(Role.ADMIN) ||
-                user.getId().equals(request.getRequesterId());
+        boolean authorized = user.getRoles().contains(Role.ADMIN)
+                || user.getId().equals(request.getRequesterId())
+                || isAllocationParty(id, user.getId());
         if (!authorized) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Not authorized"));
         }
         return ResponseEntity.ok(toResponse(request));
+    }
+
+    /**
+     * A provider or volunteer may read the request it is working on.
+     * Any other user keeps getting 403.
+     */
+    private boolean isAllocationParty(String requestId, String userId) {
+        if (requestId == null || userId == null) return false;
+        return allocationRepository.findByRequestId(requestId, PageRequest.of(0, 200)).getContent().stream()
+                .anyMatch(allocation -> userId.equals(allocation.getProviderId())
+                        || userId.equals(allocation.getVolunteerId()));
     }
 
     @PutMapping("/{id}")
@@ -195,6 +213,7 @@ public class RequestController {
                 .build());
     }
 
+    /** Real audit history for one request, oldest first. */
     @GetMapping("/{id}/history")
     public ResponseEntity<?> getRequestHistory(@PathVariable String id, Authentication authentication) {
         if (authentication == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Not authenticated"));
@@ -202,9 +221,30 @@ public class RequestController {
         if (user == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "User not found"));
         Request request = requestService.findById(id);
         if (request == null) return ResponseEntity.notFound().build();
-        boolean authorized = user.getRoles().contains(Role.ADMIN) || user.getId().equals(request.getRequesterId());
+        boolean authorized = user.getRoles().contains(Role.ADMIN)
+                || user.getId().equals(request.getRequesterId())
+                || isAllocationParty(id, user.getId());
         if (!authorized) return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Not authorized"));
-        return ResponseEntity.ok(Map.of("id", id, "statusHistory", List.of(Map.of("status", request.getStatus().name(), "updatedAt", request.getUpdatedAt()))));
+
+        List<Map<String, Object>> history = auditLogRepository
+                .findByResourceTypeAndResourceIdOrderByCreatedAtAsc("REQUEST", id)
+                .stream()
+                .map(this::toHistoryEntry)
+                .toList();
+
+        return ResponseEntity.ok(Map.of(
+                "id", id,
+                "status", request.getStatus() != null ? request.getStatus().name() : "PENDING",
+                "statusHistory", history));
+    }
+
+    private Map<String, Object> toHistoryEntry(AuditLog log) {
+        Map<String, Object> entry = new HashMap<>();
+        entry.put("action", log.getAction());
+        entry.put("details", log.getDetails() != null ? log.getDetails() : "");
+        entry.put("username", log.getUsername() != null ? log.getUsername() : "");
+        entry.put("createdAt", log.getCreatedAt());
+        return entry;
     }
 
     private User getCurrentUser(Authentication authentication) {

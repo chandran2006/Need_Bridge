@@ -3,6 +3,7 @@ package com.needbridge.backend.controller;
 import com.needbridge.backend.dto.MatchingDtos.*;
 import com.needbridge.backend.model.Role;
 import com.needbridge.backend.model.User;
+import com.needbridge.backend.repository.RequestRepository;
 import com.needbridge.backend.repository.UserRepository;
 import com.needbridge.backend.security.JwtService;
 import com.needbridge.backend.service.ResourceMatchingService;
@@ -20,13 +21,35 @@ public class AllocationController {
 
     private final ResourceMatchingService matchingService;
     private final UserRepository userRepository;
+    private final RequestRepository requestRepository;
     private final JwtService jwtService;
 
+    /**
+     * One allocation. Only the parties of this allocation may read it:
+     * an admin, the provider, the assigned volunteer, or the request owner.
+     */
     @GetMapping("/{id}")
-    public ResponseEntity<?> getAllocation(@PathVariable String id) {
+    public ResponseEntity<?> getAllocation(@PathVariable String id, Authentication authentication) {
+        if (authentication == null) return ResponseEntity.status(401).body(Map.of("error", "Not authenticated"));
         var allocation = matchingService.getAllocation(id);
         if (allocation == null) return ResponseEntity.notFound().build();
+
+        User user = userRepository.findByUsername(authentication.getName()).orElse(null);
+        if (user == null) return ResponseEntity.status(401).body(Map.of("error", "User not found"));
+
+        boolean allowed = user.getRoles().contains(Role.ADMIN)
+                || user.getId().equals(allocation.getProviderId())
+                || user.getId().equals(allocation.getVolunteerId())
+                || requestOwnerMatches(allocation.getRequestId(), user.getId());
+        if (!allowed) return ResponseEntity.status(403).body(Map.of("error", "Not authorized"));
         return ResponseEntity.ok(allocation);
+    }
+
+    private boolean requestOwnerMatches(String requestId, String userId) {
+        if (requestId == null || userId == null) return false;
+        return requestRepository.findById(requestId)
+                .map(request -> userId.equals(request.getRequesterId()))
+                .orElse(false);
     }
 
     @PatchMapping("/{id}/accept")
@@ -35,8 +58,19 @@ public class AllocationController {
                                                Authentication authentication) {
         if (authentication == null) return ResponseEntity.status(401).body(Map.of("error", "Not authenticated"));
 
-        String volunteerId = null;
-        if (body != null && body.containsKey("volunteerId")) {
+        User user = userRepository.findByUsername(authentication.getName()).orElse(null);
+        if (user == null) return ResponseEntity.status(401).body(Map.of("error", "User not found"));
+
+        boolean isAdmin = user.getRoles().contains(Role.ADMIN);
+        if (!isAdmin && !user.getRoles().contains(Role.VOLUNTEER)) {
+            return ResponseEntity.status(403).body(Map.of("error", "Only a volunteer can accept a delivery"));
+        }
+
+        // A volunteer always accepts for themselves. Only an admin may assign
+        // the delivery to a different volunteer id.
+        String volunteerId = user.getId();
+        if (isAdmin && body != null && body.get("volunteerId") != null 
+                && !body.get("volunteerId").isBlank()) {
             volunteerId = body.get("volunteerId");
         }
 

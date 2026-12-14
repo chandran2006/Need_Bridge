@@ -3,6 +3,8 @@ package com.needbridge.backend.controller;
 import com.needbridge.backend.dto.MatchingDtos.*;
 import com.needbridge.backend.model.Role;
 import com.needbridge.backend.model.User;
+import com.needbridge.backend.model.Resource;
+import com.needbridge.backend.repository.ResourceRepository;
 import com.needbridge.backend.repository.UserRepository;
 import com.needbridge.backend.security.JwtService;
 import com.needbridge.backend.service.ResourceMatchingService;
@@ -21,6 +23,7 @@ public class MatchingController {
 
     private final ResourceMatchingService matchingService;
     private final UserRepository userRepository;
+    private final ResourceRepository resourceRepository;
     private final JwtService jwtService;
 
     @PostMapping("/run/{requestId}")
@@ -68,6 +71,25 @@ public class MatchingController {
     @PostMapping("/allocations")
     public ResponseEntity<?> createAllocation(@RequestBody AllocationRequest request, Authentication authentication) {
         if (authentication == null) return ResponseEntity.status(401).body(Map.of("error", "Not authenticated"));
+
+        User user = userRepository.findByUsername(authentication.getName()).orElse(null);
+        if (user == null) return ResponseEntity.status(401).body(Map.of("error", "User not found"));
+        boolean isAdmin = user.getRoles().contains(Role.ADMIN);
+        if (!isAdmin && !user.getRoles().contains(Role.RESOURCE_PROVIDER)) {
+            return ResponseEntity.status(403).body(Map.of("error", "Only a provider can create an allocation"));
+        }
+
+        // A provider may reserve only its own stock.
+        if (!isAdmin) {
+            Resource resource = request.getResourceId() == null ? null
+                    : resourceRepository.findById(request.getResourceId()).orElse(null);
+            if (resource == null) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Resource not found"));
+            }
+            if (!user.getId().equals(resource.getProviderId())) {
+                return ResponseEntity.status(403).body(Map.of("error", "Not authorized for this resource"));
+            }
+        }
 
         try {
             var allocation = matchingService.createAllocation(request);

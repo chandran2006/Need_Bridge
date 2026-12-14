@@ -127,6 +127,12 @@ public class ResourceController {
             return ResponseEntity.status(403).body(Map.of("error", "Not authorized"));
         }
 
+        ResourceResponse existing = resourceService.findById(id);
+        if (existing == null) return ResponseEntity.notFound().build();
+        if (!user.getRoles().contains(Role.ADMIN) && !user.getId().equals(existing.getProviderId())) {
+            return ResponseEntity.status(403).body(Map.of("error", "Not authorized for this resource"));
+        }
+
         String status = request.get("status");
         if (status == null) return ResponseEntity.badRequest().body(Map.of("error", "Status required"));
 
