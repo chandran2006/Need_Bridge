@@ -35,6 +35,22 @@ public class AdminController {
     private final UserRepository userRepository;
     private final JwtService jwtService;
 
+    @org.springframework.beans.factory.annotation.Value("${app.unfulfilled.scan-enabled:true}")
+    private boolean unfulfilledScanEnabled;
+
+    @org.springframework.beans.factory.annotation.Value("${app.unfulfilled.scan-interval-ms:600000}")
+    private long unfulfilledScanIntervalMs;
+
+    @org.springframework.beans.factory.annotation.Value("${app.cors.allowed-origin-patterns:*}")
+    private String[] allowedOriginPatterns;
+
+    @org.springframework.beans.factory.annotation.Value("${AI_SERVICE_URL:}")
+    private String aiServiceUrl;
+
+    private boolean getAiServiceConfigured() {
+        return aiServiceUrl != null && !aiServiceUrl.isBlank();
+    }
+
     @GetMapping("/dashboard")
     public ResponseEntity<?> getDashboard(Authentication authentication) {
         if (authentication == null) return ResponseEntity.status(401).body(Map.of("error", "Not authenticated"));
@@ -259,6 +275,106 @@ public class AdminController {
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
+    }
+
+    @GetMapping("/allocations")
+    public ResponseEntity<?> getAllocations(Authentication authentication,
+                                           @RequestParam(defaultValue = "0") int page,
+                                           @RequestParam(defaultValue = "20") int size,
+                                           @RequestParam(required = false) String status) {
+        if (authentication == null) return ResponseEntity.status(401).body(Map.of("error", "Not authenticated"));
+        try {
+            Page<com.needbridge.backend.model.Allocation> allocations =
+                    adminService.getAllocations(page, size, status);
+            return ResponseEntity.ok(Map.of(
+                    "content", allocations.getContent(),
+                    "page", allocations.getNumber(),
+                    "size", allocations.getSize(),
+                    "total_elements", allocations.getTotalElements(),
+                    "total_pages", allocations.getTotalPages()));
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    @GetMapping("/fulfilments")
+    public ResponseEntity<?> getFulfilments(Authentication authentication,
+                                            @RequestParam(defaultValue = "0") int page,
+                                            @RequestParam(defaultValue = "20") int size,
+                                            @RequestParam(required = false) String status) {
+        if (authentication == null) return ResponseEntity.status(401).body(Map.of("error", "Not authenticated"));
+        try {
+            Page<com.needbridge.backend.model.Fulfilment> fulfilments =
+                    adminService.getFulfilments(page, size, status);
+            return ResponseEntity.ok(Map.of(
+                    "content", fulfilments.getContent(),
+                    "page", fulfilments.getNumber(),
+                    "size", fulfilments.getSize(),
+                    "total_elements", fulfilments.getTotalElements(),
+                    "total_pages", fulfilments.getTotalPages()));
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    /** Requests the duplicate detector flagged, with a searchable list. */
+    @GetMapping("/duplicates")
+    public ResponseEntity<?> getDuplicates(Authentication authentication,
+                                           @RequestParam(defaultValue = "0") int page,
+                                           @RequestParam(defaultValue = "20") int size) {
+        if (authentication == null) return ResponseEntity.status(401).body(Map.of("error", "Not authenticated"));
+        Page<Request> suspects = adminService.getSuspectedDuplicates(page, size);
+        return ResponseEntity.ok(Map.of(
+                "content", suspects.getContent(),
+                "page", suspects.getNumber(),
+                "size", suspects.getSize(),
+                "total_elements", suspects.getTotalElements(),
+                "total_pages", suspects.getTotalPages()));
+    }
+
+    /** Clears a duplicate flag after review. The request itself is never deleted. */
+    @PostMapping("/duplicates/{id}/dismiss")
+    public ResponseEntity<?> dismissDuplicate(@PathVariable String id, Authentication authentication) {
+        if (authentication == null) return ResponseEntity.status(401).body(Map.of("error", "Not authenticated"));
+        try {
+            Request request = adminService.dismissDuplicate(id, authentication.getName());
+            return ResponseEntity.ok(Map.of(
+                    "id", request.getId(),
+                    "duplicateSuspected", request.isDuplicateSuspected()));
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    /** CSV report for administrators only. The path is protected by ROLE_ADMIN. */
+    @GetMapping(value = "/export", produces = "text/csv")
+    public ResponseEntity<String> exportCsv(Authentication authentication,
+                                            @RequestParam String resource) {
+        if (authentication == null) return ResponseEntity.status(401).build();
+        try {
+            String csv = adminService.exportCsv(resource);
+            String safeName = resource.replaceAll("[^a-zA-Z0-9_-]", "");
+            return ResponseEntity.ok()
+                    .header("Content-Disposition",
+                            "attachment; filename=needbridge-" + safeName + "-"
+                                    + java.time.LocalDate.now() + ".csv")
+                    .header("Cache-Control", "no-store")
+                    .body(csv);
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
+    }
+
+    /** Read-only view of the runtime settings an administrator may see. */
+    @GetMapping("/settings")
+    public ResponseEntity<?> getSettings(Authentication authentication) {
+        if (authentication == null) return ResponseEntity.status(401).body(Map.of("error", "Not authenticated"));
+        return ResponseEntity.ok(Map.of(
+                "unfulfilledScanEnabled", unfulfilledScanEnabled,
+                "unfulfilledScanIntervalMs", unfulfilledScanIntervalMs,
+                "allowedOriginPatterns", allowedOriginPatterns,
+                "aiServiceConfigured", getAiServiceConfigured(),
+                "proofUploadMaxBytes", 2 * 1024 * 1024));
     }
 
     @PatchMapping("/duplicates/{id}/review")

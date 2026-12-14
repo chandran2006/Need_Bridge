@@ -101,6 +101,8 @@ public class RequestDtos {
         Request.RequestStatus status;
         String verificationStatus;
         Instant createdAt;
+        /** Distance from the provider's nearest matching stock, when both sides have coordinates. */
+        Integer distanceMeters;
         List<AvailableRequirement> requirements;
     }
 

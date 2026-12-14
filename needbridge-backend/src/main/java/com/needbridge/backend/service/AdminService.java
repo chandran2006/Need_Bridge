@@ -334,6 +334,119 @@ public class AdminService {
         return request;
     }
 
+    /** Allocation monitoring for the admin dashboard. */
+    public Page<Allocation> getAllocations(int page, int size, String status) {
+        org.springframework.data.domain.PageRequest pageRequest = org.springframework.data.domain.PageRequest.of(
+                Math.max(0, page), clampSize(size),
+                org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "createdAt"));
+        if (status != null && !status.isBlank()) {
+            try {
+                return allocationRepository.findByStatus(
+                        Allocation.AllocationStatus.valueOf(status.trim().toUpperCase()), pageRequest);
+            } catch (Exception e) {
+                throw new RuntimeException("Invalid allocation status: " + status);
+            }
+        }
+        return allocationRepository.findAll(pageRequest);
+    }
+
+    /** Fulfilment monitoring for the admin dashboard. */
+    public Page<Fulfilment> getFulfilments(int page, int size, String status) {
+        org.springframework.data.domain.PageRequest pageRequest = org.springframework.data.domain.PageRequest.of(
+                Math.max(0, page), clampSize(size),
+                org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "createdAt"));
+        if (status != null && !status.isBlank()) {
+            try {
+                return fulfillmentRepository.findByStatus(
+                        Fulfilment.FulfilmentStatus.valueOf(status.trim().toUpperCase()), pageRequest);
+            } catch (Exception e) {
+                throw new RuntimeException("Invalid fulfilment status: " + status);
+            }
+        }
+        return fulfillmentRepository.findAll(pageRequest);
+    }
+
+    /** Requests the duplicate detector flagged. */
+    public Page<Request> getSuspectedDuplicates(int page, int size) {
+        return requestRepository.findByDuplicateSuspectedTrue(
+                org.springframework.data.domain.PageRequest.of(Math.max(0, page), clampSize(size),
+                        org.springframework.data.domain.Sort.by(
+                                org.springframework.data.domain.Sort.Direction.DESC, "createdAt")));
+    }
+
+    /** Clears the duplicate flag after an administrator review. The request is never deleted. */
+    @Transactional
+    public Request dismissDuplicate(String requestId, String adminUsername) {
+        Request request = requestRepository.findById(requestId)
+                .orElseThrow(() -> new RuntimeException("Request not found"));
+        request.setDuplicateSuspected(false);
+        request.setUpdatedAt(Instant.now());
+        Request saved = requestRepository.save(request);
+
+        auditLogRepository.save(com.needbridge.backend.model.AuditLog.builder()
+                .username(adminUsername)
+                .action("DISMISS_DUPLICATE")
+                .resourceType("REQUEST")
+                .resourceId(requestId)
+                .details("Duplicate flag cleared after review")
+                .outcome(com.needbridge.backend.model.AuditLog.AuditOutcome.SUCCESS)
+                .createdAt(Instant.now())
+                .build());
+
+        realtimePublisher.toAdmin("DUPLICATE_REVIEWED", requestId, "REVIEWED",
+                Map.of("requestId", requestId, "decision", "DISMISSED"));
+        return saved;
+    }
+
+    /** CSV export for the admin reports. Only the listed resources are allowed. */
+    public String exportCsv(String resource) {
+        org.springframework.data.domain.PageRequest pageRequest = org.springframework.data.domain.PageRequest.of(
+                0, 5000, org.springframework.data.domain.Sort.by(
+                        org.springframework.data.domain.Sort.Direction.DESC, "createdAt"));
+        StringBuilder csv = new StringBuilder();
+
+        switch (resource == null ? "" : resource.trim().toLowerCase()) {
+            case "requests" -> {
+                csv.append("id,title,category,priority,status,verificationStatus,requesterId,location,createdAt\n");
+                requestRepository.findAll(pageRequest).forEach(request -> csv.append(row(
+                        request.getId(), request.getTitle(), request.getCategory(),
+                        request.getPriority(), request.getStatus(), request.getVerificationStatus(),
+                        request.getRequesterId(), request.getLocationDescription(), request.getCreatedAt())));
+            }
+            case "allocations" -> {
+                csv.append("id,requestId,providerId,volunteerId,quantity,unit,status,createdAt\n");
+                allocationRepository.findAll(pageRequest).forEach(allocation -> csv.append(row(
+                        allocation.getId(), allocation.getRequestId(), allocation.getProviderId(),
+                        allocation.getVolunteerId(), allocation.getQuantity(), allocation.getUnit(),
+                        allocation.getStatus(), allocation.getCreatedAt())));
+            }
+            case "fulfilments" -> {
+                csv.append("id,requestId,allocationId,providerId,deliveredQuantity,unit,status,confirmedBy,confirmationTimestamp\n");
+                fulfillmentRepository.findAll(pageRequest).forEach(fulfilment -> csv.append(row(
+                        fulfilment.getId(), fulfilment.getRequestId(), fulfilment.getAllocationId(),
+                        fulfilment.getProviderId(), fulfilment.getDeliveredQuantity(), fulfilment.getUnit(),
+                        fulfilment.getStatus(), fulfilment.getConfirmedBy(), fulfilment.getConfirmationTimestamp())));
+            }
+            default -> throw new RuntimeException("Unknown export resource: " + resource);
+        }
+        return csv.toString();
+    }
+
+    private int clampSize(int size) {
+        return Math.min(Math.max(size, 1), 100);
+    }
+
+    /** One CSV row. Every value is quoted, so a comma or quote in data is safe. */
+    private String row(Object... values) {
+        StringBuilder line = new StringBuilder();
+        for (int i = 0; i < values.length; i++) {
+            if (i > 0) line.append(',');
+            String value = values[i] == null ? "" : String.valueOf(values[i]);
+            line.append('"').append(value.replace("\"", "\"\"")).append('"');
+        }
+        return line.append('\n').toString();
+    }
+
     @Transactional
     public DuplicateGroup reviewDuplicate(String id, String decision, String notes, String reviewerId) {
         DuplicateGroup group = duplicateGroupRepository.findById(id)

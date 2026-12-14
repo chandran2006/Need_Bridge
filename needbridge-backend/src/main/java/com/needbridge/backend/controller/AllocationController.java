@@ -6,13 +6,21 @@ import com.needbridge.backend.model.User;
 import com.needbridge.backend.repository.RequestRepository;
 import com.needbridge.backend.repository.UserRepository;
 import com.needbridge.backend.security.JwtService;
+import com.needbridge.backend.model.Allocation;
+import com.needbridge.backend.service.ProofStorageService;
 import com.needbridge.backend.service.ResourceMatchingService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.FileSystemResource;
 import org.springframework.data.domain.Page;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
 
 @RestController
@@ -23,6 +31,7 @@ public class AllocationController {
     private final ResourceMatchingService matchingService;
     private final UserRepository userRepository;
     private final RequestRepository requestRepository;
+    private final ProofStorageService proofStorageService;
     private final JwtService jwtService;
 
     /**
@@ -75,6 +84,116 @@ public class AllocationController {
         return requestRepository.findById(requestId)
                 .map(request -> userId.equals(request.getRequesterId()))
                 .orElse(false);
+    }
+
+    /**
+     * Moves a delivery to PICKED_UP or IN_TRANSIT. The service checks the
+     * allowed transitions, so a caller cannot skip steps.
+     */
+    @PatchMapping("/{id}/status")
+    public ResponseEntity<?> updateDeliveryStatus(@PathVariable String id,
+                                                  @RequestBody Map<String, String> body,
+                                                  Authentication authentication) {
+        if (authentication == null) return ResponseEntity.status(401).body(Map.of("error", "Not authenticated"));
+        User user = userRepository.findByUsername(authentication.getName()).orElse(null);
+        if (user == null) return ResponseEntity.status(401).body(Map.of("error", "User not found"));
+
+        var existing = matchingService.getAllocation(id);
+        if (existing == null) return ResponseEntity.notFound().build();
+        if (!mayActOnDelivery(user, existing.getProviderId(), existing.getVolunteerId())) {
+            return ResponseEntity.status(403).body(Map.of("error", "Not authorized for this delivery"));
+        }
+
+        try {
+            return ResponseEntity.ok(matchingService.updateDeliveryStatus(
+                    id, body.get("status"), authentication.getName()));
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    /** A volunteer or the owning provider reports a delivery problem. */
+    @PatchMapping("/{id}/problem")
+    public ResponseEntity<?> reportProblem(@PathVariable String id,
+                                           @RequestBody Map<String, String> body,
+                                           Authentication authentication) {
+        if (authentication == null) return ResponseEntity.status(401).body(Map.of("error", "Not authenticated"));
+        User user = userRepository.findByUsername(authentication.getName()).orElse(null);
+        if (user == null) return ResponseEntity.status(401).body(Map.of("error", "User not found"));
+
+        var existing = matchingService.getAllocation(id);
+        if (existing == null) return ResponseEntity.notFound().build();
+        if (!mayActOnDelivery(user, existing.getProviderId(), existing.getVolunteerId())) {
+            return ResponseEntity.status(403).body(Map.of("error", "Not authorized for this delivery"));
+        }
+
+        try {
+            return ResponseEntity.ok(matchingService.reportProblem(
+                    id, body.get("problem"), authentication.getName()));
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    /** Uploads one delivery proof file (JPEG, PNG, WebP or PDF, up to 2 MB). */
+    @PostMapping(value = "/{id}/proof", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<?> uploadProof(@PathVariable String id,
+                                         @RequestParam("file") MultipartFile file,
+                                         Authentication authentication) {
+        if (authentication == null) return ResponseEntity.status(401).body(Map.of("error", "Not authenticated"));
+        User user = userRepository.findByUsername(authentication.getName()).orElse(null);
+        if (user == null) return ResponseEntity.status(401).body(Map.of("error", "User not found"));
+
+        var existing = matchingService.getAllocation(id);
+        if (existing == null) return ResponseEntity.notFound().build();
+        if (!mayActOnDelivery(user, existing.getProviderId(), existing.getVolunteerId())) {
+            return ResponseEntity.status(403).body(Map.of("error", "Not authorized for this delivery"));
+        }
+
+        try {
+            var stored = proofStorageService.store(file, id);
+            return ResponseEntity.ok(matchingService.attachProof(
+                    id, stored.fileName(), stored.contentType(), authentication.getName()));
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    /** Serves the proof file to the parties of the allocation only. */
+    @GetMapping("/{id}/proof")
+    public ResponseEntity<?> downloadProof(@PathVariable String id, Authentication authentication) {
+        if (authentication == null) return ResponseEntity.status(401).body(Map.of("error", "Not authenticated"));
+        User user = userRepository.findByUsername(authentication.getName()).orElse(null);
+        if (user == null) return ResponseEntity.status(401).body(Map.of("error", "User not found"));
+
+        Allocation allocation = matchingService.findEntity(id);
+        if (allocation == null) return ResponseEntity.notFound().build();
+        boolean allowed = user.getRoles().contains(Role.ADMIN)
+                || user.getId().equals(allocation.getProviderId())
+                || user.getId().equals(allocation.getVolunteerId())
+                || requestOwnerMatches(allocation.getRequestId(), user.getId());
+        if (!allowed) return ResponseEntity.status(403).body(Map.of("error", "Not authorized"));
+        if (allocation.getProofFileName() == null) return ResponseEntity.notFound().build();
+
+        try {
+            Path path = proofStorageService.resolve(allocation.getProofFileName());
+            if (!Files.exists(path)) return ResponseEntity.notFound().build();
+            return ResponseEntity.ok()
+                    .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                    .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"proof\"")
+                    .contentType(MediaType.parseMediaType(
+                            allocation.getProofContentType() != null
+                                    ? allocation.getProofContentType()
+                                    : proofStorageService.contentTypeFor(allocation.getProofFileName())))
+                    .body(new FileSystemResource(path));
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    private boolean mayActOnDelivery(User user, String providerId, String volunteerId) {
+        if (user.getRoles().contains(Role.ADMIN)) return true;
+        return user.getId().equals(providerId) || user.getId().equals(volunteerId);
     }
 
     @PatchMapping("/{id}/accept")

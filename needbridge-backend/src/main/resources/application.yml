@@ -9,8 +9,21 @@ spring:
       auto-index-creation: false
   mongodb:
     uri: ${MONGO_URI:mongodb://localhost:27017/needbridge}
+  servlet:
+    multipart:
+      # Delivery proof: 2 MB is the service rule, with a small margin here.
+      max-file-size: 3MB
+      max-request-size: 4MB
 
 app:
+  # Delivery proof files. On Render the disk is temporary; a production
+  # deployment should use object storage. See the completion report.
+  upload:
+    dir: ${UPLOAD_DIR:uploads}
+  # Per-client request limits, counted per minute.
+  rate-limit:
+    auth-per-minute: ${RATE_LIMIT_AUTH_PER_MINUTE:20}
+    api-per-minute: ${RATE_LIMIT_API_PER_MINUTE:300}
   # Background scan for unfulfilled needs. It creates at most one open
   # escalation per request, so a slow scan cannot spam alerts.
   unfulfilled:

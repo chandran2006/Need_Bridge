@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Package, Truck, CheckCircle, X, Search, MapPin, Clock, AlertTriangle } from 'lucide-react';
-import { requestAPI, resourceAPI, matchingAPI, allocationAPI } from '../../services/api';
+import { requestAPI, resourceAPI, matchingAPI, allocationAPI, providerAPI } from '../../services/api';
 import { useRealtimeEvent } from '../../context/RealtimeContext';
 import { useToast } from '../../components/Toast';
 import { PageHeader, Card, Badge, StatusBadge, EmptyState, KpiCard } from '../../components/Common';
@@ -23,6 +23,8 @@ export const AvailableRequests = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
+  // 0 means "no distance limit". The value comes from the provider settings.
+  const [radiusKm, setRadiusKm] = useState(0);
   const [offer, setOffer] = useState(null);
   const [offerForm, setOfferForm] = useState({
     resourceId: '', quantity: 1, pickupAddress: '', deliveryAddress: '', deliveryInstructions: '',
@@ -32,8 +34,9 @@ export const AvailableRequests = () => {
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     try {
+      const params = radiusKm > 0 ? { maxDistanceMeters: radiusKm * 1000 } : undefined;
       const [feedResponse, resourceResponse] = await Promise.all([
-        requestAPI.getAvailable(),
+        requestAPI.getAvailable(params),
         resourceAPI.getAll({ page: 0, size: 200 }),
       ]);
       setFeed(feedResponse.data.content || []);
@@ -44,9 +47,22 @@ export const AvailableRequests = () => {
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, [t, radiusKm]);
 
   useEffect(() => { load(); }, [load]);
+
+  // Start with the radius saved in the provider settings.
+  useEffect(() => {
+    (async () => {
+      try {
+        const response = await providerAPI.getSettings();
+        const saved = Number(response.data.serviceRadiusMeters) || 0;
+        if (saved > 0) setRadiusKm(Math.round(saved / 1000));
+      } catch (err) {
+        // The feed still works without saved settings.
+      }
+    })();
+  }, []);
 
   // A new or verified request appears without a manual refresh.
   useRealtimeEvent((event) => {
@@ -140,15 +156,33 @@ export const AvailableRequests = () => {
 
   return (
     <div className="space-y-4">
-      <div className="relative">
-        <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder={t('common.searchRequests')}
-          className="w-full pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-primary"
-        />
+      <div className="flex flex-col sm:flex-row gap-3">
+        <div className="relative flex-1">
+          <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={t('common.searchRequests')}
+            className="w-full pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-primary"
+          />
+        </div>
+        <div className="flex items-center gap-2">
+          <label htmlFor="feed-radius" className="text-sm text-slate-600 whitespace-nowrap">
+            {t('dashboard.distanceFilter', { defaultValue: 'Within' })}
+          </label>
+          <select
+            id="feed-radius"
+            value={radiusKm}
+            onChange={(e) => setRadiusKm(Number(e.target.value))}
+            className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm"
+          >
+            <option value={0}>{t('dashboard.anyDistance', { defaultValue: 'Any distance' })}</option>
+            {[5, 10, 25, 50, 100].map((km) => (
+              <option key={km} value={km}>{km} km</option>
+            ))}
+          </select>
+        </div>
       </div>
 
       {filtered.length === 0 ? (
@@ -175,6 +209,13 @@ export const AvailableRequests = () => {
                     )}
                     {request.verificationStatus === 'VERIFIED' && (
                       <Badge variant="success">{t('status.VERIFIED', { defaultValue: 'Verified' })}</Badge>
+                    )}
+                    {request.distanceMeters != null && (
+                      <Badge variant="info">
+                        {request.distanceMeters < 1000
+                          ? `${request.distanceMeters} m`
+                          : `${(request.distanceMeters / 1000).toFixed(1)} km`}
+                      </Badge>
                     )}
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-4 text-xs text-slate-500">
@@ -499,6 +540,12 @@ export const InventoryTable = () => {
   const { t } = useTranslation();
   const [resources, setResources] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [editing, setEditing] = useState(null);
+  const [editForm, setEditForm] = useState({
+    itemName: '', category: 'Food', totalQuantity: 0, unit: 'kits',
+    locationDescription: '', expiryDate: '',
+  });
+  const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -520,6 +567,53 @@ export const InventoryTable = () => {
       load();
     } catch (err) {
       toast.error(err.response?.data?.error || t('dashboard.failedAvailability'));
+    }
+  };
+
+  const openEdit = (resource) => {
+    setEditing(resource);
+    setEditForm({
+      itemName: resource.itemName || '',
+      category: resource.category || 'Food',
+      totalQuantity: resource.totalQuantity ?? 0,
+      unit: resource.unit || 'kits',
+      locationDescription: resource.locationDescription || '',
+      expiryDate: resource.expiryDate ? String(resource.expiryDate).slice(0, 10) : '',
+    });
+  };
+
+  const saveEdit = async (event) => {
+    event.preventDefault();
+    if (!editing) return;
+    if (!editForm.itemName.trim()) {
+      toast.error(t('dashboard.itemNameRequired', { defaultValue: 'Enter an item name' }));
+      return;
+    }
+    // The server checks this too. The browser check gives a fast message.
+    const committed = (editing.reservedQuantity || 0) + (editing.dispatchedQuantity || 0);
+    if (Number(editForm.totalQuantity) < committed) {
+      toast.error(t('dashboard.totalBelowCommitted', {
+        defaultValue: `Total quantity cannot be below ${committed} (reserved plus dispatched)`,
+      }));
+      return;
+    }
+    setSaving(true);
+    try {
+      await resourceAPI.update(editing.id, {
+        itemName: editForm.itemName.trim(),
+        category: editForm.category,
+        totalQuantity: Number(editForm.totalQuantity),
+        unit: editForm.unit,
+        locationDescription: editForm.locationDescription,
+        expiryDate: editForm.expiryDate || null,
+      });
+      toast.success(t('dashboard.resourceUpdated', { defaultValue: 'Resource updated' }));
+      setEditing(null);
+      load();
+    } catch (err) {
+      toast.error(err.response?.data?.error || t('dashboard.failedUpdateResource', { defaultValue: 'Could not update the resource' }));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -558,6 +652,7 @@ export const InventoryTable = () => {
                 <th className="px-4 py-3">{t('common.reserved')}</th>
                 <th className="px-4 py-3">{t('common.dispatched')}</th>
                 <th className="px-4 py-3">{t('dashboard.verifiedDelivered', { defaultValue: 'Verified delivered' })}</th>
+                <th className="px-4 py-3">{t('common.actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
@@ -581,13 +676,307 @@ export const InventoryTable = () => {
                   <td className="px-4 py-3 text-amber-700">{resource.reservedQuantity}</td>
                   <td className="px-4 py-3 text-blue-700">{resource.dispatchedQuantity}</td>
                   <td className="px-4 py-3">{resource.verifiedDeliveredQuantity || 0}</td>
+                  <td className="px-4 py-3">
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openEdit(resource)}
+                        className="px-2.5 py-1 border border-slate-300 rounded text-xs font-medium hover:bg-slate-50"
+                      >
+                        {t('common.edit', { defaultValue: 'Edit' })}
+                      </button>
+                      {resource.status === 'DEACTIVATED' ? (
+                        <button
+                          type="button"
+                          onClick={() => changeStatus(resource.id, 'AVAILABLE')}
+                          className="px-2.5 py-1 bg-emerald-700 text-white rounded text-xs font-medium hover:bg-emerald-800"
+                        >
+                          {t('dashboard.reactivate', { defaultValue: 'Reactivate' })}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => changeStatus(resource.id, 'DEACTIVATED')}
+                          className="px-2.5 py-1 bg-slate-700 text-white rounded text-xs font-medium hover:bg-slate-800"
+                        >
+                          {t('dashboard.deactivate', { defaultValue: 'Deactivate' })}
+                        </button>
+                      )}
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </Card>
       )}
+
+      <Modal
+        isOpen={!!editing}
+        onClose={() => setEditing(null)}
+        title={t('dashboard.editResource', { defaultValue: 'Edit resource' })}
+      >
+        {editing && (
+          <form className="space-y-4" onSubmit={saveEdit}>
+            <div>
+              <label htmlFor="edit-item-name" className="block text-sm font-medium text-slate-700 mb-2">{t('common.item')}</label>
+              <input
+                id="edit-item-name"
+                type="text"
+                value={editForm.itemName}
+                onChange={(e) => setEditForm({ ...editForm, itemName: e.target.value })}
+                className="w-full px-4 py-2.5 border border-slate-300 rounded-lg text-sm"
+                required
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="edit-category" className="block text-sm font-medium text-slate-700 mb-2">{t('common.category')}</label>
+                <select
+                  id="edit-category"
+                  value={editForm.category}
+                  onChange={(e) => setEditForm({ ...editForm, category: e.target.value })}
+                  className="w-full px-4 py-2.5 border border-slate-300 rounded-lg text-sm"
+                >
+                  {['Food', 'Water', 'Medicine', 'Shelter', 'Transportation', 'Other'].map((category) => (
+                    <option key={category} value={category}>{t(`category.${category}`, { defaultValue: category })}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="edit-unit" className="block text-sm font-medium text-slate-700 mb-2">{t('common.unit')}</label>
+                <input
+                  id="edit-unit"
+                  type="text"
+                  value={editForm.unit}
+                  onChange={(e) => setEditForm({ ...editForm, unit: e.target.value })}
+                  className="w-full px-4 py-2.5 border border-slate-300 rounded-lg text-sm"
+                />
+              </div>
+            </div>
+            <div>
+              <label htmlFor="edit-total" className="block text-sm font-medium text-slate-700 mb-2">{t('common.total')}</label>
+              <input
+                id="edit-total"
+                type="number"
+                min={(editing.reservedQuantity || 0) + (editing.dispatchedQuantity || 0)}
+                value={editForm.totalQuantity}
+                onChange={(e) => setEditForm({ ...editForm, totalQuantity: e.target.value })}
+                className="w-full px-4 py-2.5 border border-slate-300 rounded-lg text-sm"
+                required
+              />
+              <p className="text-xs text-slate-500 mt-1">
+                {t('dashboard.committedStock', { defaultValue: 'Reserved plus dispatched' })}:{' '}
+                {(editing.reservedQuantity || 0) + (editing.dispatchedQuantity || 0)} {editing.unit}
+              </p>
+            </div>
+            <div>
+              <label htmlFor="edit-location" className="block text-sm font-medium text-slate-700 mb-2">{t('dashboard.location', { defaultValue: 'Location' })}</label>
+              <input
+                id="edit-location"
+                type="text"
+                value={editForm.locationDescription}
+                onChange={(e) => setEditForm({ ...editForm, locationDescription: e.target.value })}
+                className="w-full px-4 py-2.5 border border-slate-300 rounded-lg text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="edit-expiry" className="block text-sm font-medium text-slate-700 mb-2">{t('common.expiry')}</label>
+              <input
+                id="edit-expiry"
+                type="date"
+                value={editForm.expiryDate}
+                onChange={(e) => setEditForm({ ...editForm, expiryDate: e.target.value })}
+                className="w-full px-4 py-2.5 border border-slate-300 rounded-lg text-sm"
+              />
+            </div>
+            <div className="flex justify-end gap-3 pt-2">
+              <button type="button" onClick={() => setEditing(null)} className="px-4 py-2 border border-slate-300 rounded-lg text-sm font-medium">
+                {t('common.cancel')}
+              </button>
+              <button type="submit" disabled={saving} className="px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium disabled:opacity-60">
+                {saving ? t('common.saving', { defaultValue: 'Saving…' }) : t('common.save')}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
     </div>
+  );
+};
+
+/** Provider availability settings: pause the feed and set the search radius. */
+export const ProviderSettings = () => {
+  const toast = useToast();
+  const { t } = useTranslation();
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({
+    organizationName: '', contactPerson: '', phone: '',
+    acceptingAllocations: true, serviceRadiusKm: 50,
+  });
+  const [meta, setMeta] = useState({ active: false, verificationStatus: '' });
+
+  const load = useCallback(async () => {
+    try {
+      const response = await providerAPI.getSettings();
+      setForm({
+        organizationName: response.data.organizationName || '',
+        contactPerson: response.data.contactPerson || '',
+        phone: response.data.phone || '',
+        acceptingAllocations: response.data.acceptingAllocations !== false,
+        serviceRadiusKm: Math.round((Number(response.data.serviceRadiusMeters) || 50000) / 1000),
+      });
+      setMeta({
+        active: !!response.data.active,
+        verificationStatus: response.data.verificationStatus || '',
+      });
+      setError('');
+    } catch (err) {
+      setError(err.response?.data?.error || t('common.loadingError'));
+    } finally {
+      setLoading(false);
+    }
+  }, [t]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const save = async (event) => {
+    event.preventDefault();
+    setSaving(true);
+    try {
+      await providerAPI.updateSettings({
+        organizationName: form.organizationName,
+        contactPerson: form.contactPerson,
+        phone: form.phone,
+        acceptingAllocations: form.acceptingAllocations,
+        serviceRadiusMeters: Number(form.serviceRadiusKm) * 1000,
+      });
+      toast.success(t('dashboard.settingsSaved', { defaultValue: 'Settings saved' }));
+      load();
+    } catch (err) {
+      toast.error(err.response?.data?.error || t('dashboard.failedSaveSettings', { defaultValue: 'Could not save the settings' }));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) return <Card><p className="text-sm text-slate-400">{t('common.loading')}</p></Card>;
+  if (error) {
+    return (
+      <EmptyState
+        icon={AlertTriangle}
+        title={t('dashboard.settingsUnavailable', { defaultValue: 'Settings could not load' })}
+        description={error}
+      />
+    );
+  }
+
+  return (
+    <Card className="max-w-xl">
+      <form className="space-y-4" onSubmit={save}>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant={meta.active ? 'success' : 'warning'}>
+            {meta.active
+              ? t('dashboard.providerActive', { defaultValue: 'Active' })
+              : t('dashboard.providerInactive', { defaultValue: 'Waiting for verification' })}
+          </Badge>
+          <Badge variant="info">{meta.verificationStatus}</Badge>
+        </div>
+
+        <label className="flex items-start gap-3 p-3 bg-slate-50 rounded-lg">
+          <input
+            type="checkbox"
+            checked={form.acceptingAllocations}
+            onChange={(e) => setForm({ ...form, acceptingAllocations: e.target.checked })}
+            className="mt-1"
+          />
+          <span>
+            <span className="block text-sm font-medium text-slate-700">
+              {t('dashboard.acceptingAllocations', { defaultValue: 'Show new opportunities' })}
+            </span>
+            <span className="block text-xs text-slate-500 mt-0.5">
+              {t('dashboard.acceptingAllocationsDesc', {
+                defaultValue: 'When this is off, the available request feed is empty. Your stock and deliveries stay unchanged.',
+              })}
+            </span>
+          </span>
+        </label>
+
+        <div>
+          <label htmlFor="settings-radius" className="block text-sm font-medium text-slate-700 mb-2">
+            {t('dashboard.serviceRadius', { defaultValue: 'Service radius' })}
+          </label>
+          <div className="flex items-center gap-2">
+            <input
+              id="settings-radius"
+              type="number"
+              min="1"
+              max="200"
+              value={form.serviceRadiusKm}
+              onChange={(e) => setForm({ ...form, serviceRadiusKm: Number(e.target.value) })}
+              className="w-28 px-4 py-2.5 border border-slate-300 rounded-lg text-sm"
+              required
+            />
+            <span className="text-sm text-slate-500">km</span>
+          </div>
+          <p className="text-xs text-slate-500 mt-1">
+            {t('dashboard.serviceRadiusDesc', {
+              defaultValue: 'The dashboard feed starts with this radius. Requests without coordinates are hidden when a radius is used.',
+            })}
+          </p>
+        </div>
+
+        <div>
+          <label htmlFor="settings-org" className="block text-sm font-medium text-slate-700 mb-2">
+            {t('dashboard.organization', { defaultValue: 'Organization' })}
+          </label>
+          <input
+            id="settings-org"
+            type="text"
+            value={form.organizationName}
+            onChange={(e) => setForm({ ...form, organizationName: e.target.value })}
+            className="w-full px-4 py-2.5 border border-slate-300 rounded-lg text-sm"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label htmlFor="settings-contact" className="block text-sm font-medium text-slate-700 mb-2">
+              {t('dashboard.contactPerson', { defaultValue: 'Contact person' })}
+            </label>
+            <input
+              id="settings-contact"
+              type="text"
+              value={form.contactPerson}
+              onChange={(e) => setForm({ ...form, contactPerson: e.target.value })}
+              className="w-full px-4 py-2.5 border border-slate-300 rounded-lg text-sm"
+            />
+          </div>
+          <div>
+            <label htmlFor="settings-phone" className="block text-sm font-medium text-slate-700 mb-2">
+              {t('dashboard.phone', { defaultValue: 'Phone' })}
+            </label>
+            <input
+              id="settings-phone"
+              type="tel"
+              value={form.phone}
+              onChange={(e) => setForm({ ...form, phone: e.target.value })}
+              className="w-full px-4 py-2.5 border border-slate-300 rounded-lg text-sm"
+            />
+          </div>
+        </div>
+
+        <button
+          type="submit"
+          disabled={saving}
+          className="px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary-dark disabled:opacity-60"
+        >
+          {saving ? t('common.saving', { defaultValue: 'Saving…' }) : t('common.save')}
+        </button>
+      </form>
+    </Card>
   );
 };
 

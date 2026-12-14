@@ -99,6 +99,10 @@ public class User implements UserDetails {
         private String coordinates; // GeoJSON string
         private String verificationStatus = "PENDING";
         private boolean active = false;
+        /** The provider can pause new opportunities without deactivating stock. */
+        private boolean acceptingAllocations = true;
+        /** Default search radius in metres, used by the provider dashboard. */
+        private double serviceRadiusMeters = 50000;
     }
 
     @Data

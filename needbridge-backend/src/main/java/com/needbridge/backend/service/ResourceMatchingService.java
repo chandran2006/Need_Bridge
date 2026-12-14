@@ -243,6 +243,7 @@ public class ResourceMatchingService {
         allocation.setQuantity(request.getQuantity());
         allocation.setUnit(reserved.getUnit());
         allocation.setStatus(Allocation.AllocationStatus.PENDING);
+        addHistory(allocation, Allocation.AllocationStatus.PENDING.name(), "provider");
         if (request.getDeliveryInstructions() != null) allocation.setDeliveryInstructions(request.getDeliveryInstructions());
         if (request.getPickupAddress() != null) allocation.setPickupAddress(request.getPickupAddress());
         if (request.getDeliveryAddress() != null) allocation.setDeliveryAddress(request.getDeliveryAddress());
@@ -329,6 +330,7 @@ public class ResourceMatchingService {
 
         allocation.setStatus(Allocation.AllocationStatus.ACCEPTED);
         allocation.setAcceptedAt(Instant.now());
+        addHistory(allocation, Allocation.AllocationStatus.ACCEPTED.name(), volunteerId);
         if (volunteerId != null) {
             allocation.setVolunteerId(volunteerId);
         }
@@ -353,6 +355,7 @@ public class ResourceMatchingService {
 
         allocation.setStatus(Allocation.AllocationStatus.REJECTED);
         allocation.setRejectedAt(Instant.now());
+        addHistory(allocation, Allocation.AllocationStatus.REJECTED.name(), "provider");
         allocation.setRejectionReason(rejectionReason);
         allocation.setUpdatedAt(Instant.now());
         allocation = allocationRepository.save(allocation);
@@ -374,15 +377,24 @@ public class ResourceMatchingService {
         return toResponse(allocation);
     }
 
-    @Transactional
     public AllocationResponse dispatchAllocation(String id) {
+        return dispatchAllocation(id, null);
+    }
+
+    @Transactional
+    public AllocationResponse dispatchAllocation(String id, String actor) {
         Allocation allocation = allocationRepository.findById(id).orElseThrow(() -> new RuntimeException("Allocation not found"));
-        if (allocation.getStatus() != Allocation.AllocationStatus.ACCEPTED) {
-            throw new RuntimeException("Allocation not in ACCEPTED status");
+        // Backward compatible: ACCEPTED may still go straight to DISPATCHED. The
+        // full route is ACCEPTED -> PICKED_UP -> IN_TRANSIT -> DISPATCHED.
+        if (allocation.getStatus() != Allocation.AllocationStatus.ACCEPTED
+                && allocation.getStatus() != Allocation.AllocationStatus.PICKED_UP
+                && allocation.getStatus() != Allocation.AllocationStatus.IN_TRANSIT) {
+            throw new RuntimeException("Allocation not in a dispatchable status");
         }
 
         allocation.setStatus(Allocation.AllocationStatus.DISPATCHED);
         allocation.setDispatchedAt(Instant.now());
+        addHistory(allocation, Allocation.AllocationStatus.DISPATCHED.name(), actor);
         allocation.setUpdatedAt(Instant.now());
         allocation = allocationRepository.save(allocation);
 
@@ -412,15 +424,21 @@ public class ResourceMatchingService {
         return toResponse(allocation);
     }
 
-    @Transactional
     public AllocationResponse completeAllocation(String id) {
+        return completeAllocation(id, null);
+    }
+
+    @Transactional
+    public AllocationResponse completeAllocation(String id, String actor) {
         Allocation allocation = allocationRepository.findById(id).orElseThrow(() -> new RuntimeException("Allocation not found"));
-        if (allocation.getStatus() != Allocation.AllocationStatus.DISPATCHED) {
+        if (allocation.getStatus() != Allocation.AllocationStatus.DISPATCHED
+                && allocation.getStatus() != Allocation.AllocationStatus.IN_TRANSIT) {
             throw new RuntimeException("Allocation not in DISPATCHED status");
         }
 
         allocation.setStatus(Allocation.AllocationStatus.COMPLETED);
         allocation.setCompletedAt(Instant.now());
+        addHistory(allocation, Allocation.AllocationStatus.COMPLETED.name(), actor);
         allocation.setUpdatedAt(Instant.now());
         allocation = allocationRepository.save(allocation);
 
@@ -446,6 +464,117 @@ public class ResourceMatchingService {
         publishAllocation("DELIVERY_UPDATED", allocation, Map.of("deliveryState", "COMPLETED"));
 
         return toResponse(allocation);
+    }
+
+    /**
+     * Moves a delivery through the extra lifecycle steps. The allowed changes
+     * are fixed, so a caller cannot jump from PENDING to COMPLETED.
+     */
+    @Transactional
+    public AllocationResponse updateDeliveryStatus(String id, String targetStatus, String actorUsername) {
+        Allocation allocation = allocationRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Allocation not found"));
+        Allocation.AllocationStatus target;
+        try {
+            target = Allocation.AllocationStatus.valueOf(
+                    targetStatus == null ? "" : targetStatus.trim().toUpperCase());
+        } catch (Exception e) {
+            throw new RuntimeException("Invalid status: " + targetStatus);
+        }
+
+        Allocation.AllocationStatus current = allocation.getStatus();
+        boolean allowed = switch (current) {
+            case ACCEPTED -> target == Allocation.AllocationStatus.PICKED_UP
+                    || target == Allocation.AllocationStatus.DISPATCHED;
+            case PICKED_UP -> target == Allocation.AllocationStatus.IN_TRANSIT
+                    || target == Allocation.AllocationStatus.DISPATCHED;
+            case IN_TRANSIT -> target == Allocation.AllocationStatus.DISPATCHED
+                    || target == Allocation.AllocationStatus.COMPLETED;
+            case DISPATCHED -> target == Allocation.AllocationStatus.COMPLETED;
+            default -> false;
+        };
+        if (!allowed) {
+            throw new RuntimeException("Status change " + current + " -> " + target + " is not allowed");
+        }
+
+        if (target == Allocation.AllocationStatus.DISPATCHED) {
+            return dispatchAllocation(id, actorUsername);
+        }
+        if (target == Allocation.AllocationStatus.COMPLETED) {
+            return completeAllocation(id, actorUsername);
+        }
+
+        allocation.setStatus(target);
+        if (target == Allocation.AllocationStatus.PICKED_UP) {
+            allocation.setPickedUpAt(Instant.now());
+        }
+        if (target == Allocation.AllocationStatus.IN_TRANSIT) {
+            allocation.setInTransitAt(Instant.now());
+        }
+        allocation.setUpdatedAt(Instant.now());
+        addHistory(allocation, target.name(), actorUsername);
+        Allocation saved = allocationRepository.save(allocation);
+
+        publishAllocation("DELIVERY_UPDATED", saved, Map.of("deliveryState", target.name()));
+        return toResponse(saved);
+    }
+
+    /** Records a delivery proof file for an allocation. */
+    @Transactional
+    public AllocationResponse attachProof(String id, String fileName, String contentType, String actorUsername) {
+        Allocation allocation = allocationRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Allocation not found"));
+        allocation.setProofFileName(fileName);
+        allocation.setProofContentType(contentType);
+        allocation.setUpdatedAt(Instant.now());
+        addHistory(allocation, "PROOF_ADDED", actorUsername);
+        Allocation saved = allocationRepository.save(allocation);
+
+        try {
+            fulfilmentRepository.findByRequestIdAndRequirementIdAndAllocationId(
+                            saved.getRequestId(), saved.getRequirementId(), saved.getId())
+                    .ifPresent(fulfilment -> {
+                        fulfilment.setProofUrl("/api/v1/allocations/" + saved.getId() + "/proof");
+                        fulfilment.setUpdatedAt(Instant.now());
+                        fulfilmentRepository.save(fulfilment);
+                    });
+        } catch (Exception e) {
+            log.warn("Proof link for allocation {} was not copied to the fulfilment: {}",
+                    saved.getId(), e.getMessage());
+        }
+
+        publishAllocation("DELIVERY_UPDATED", saved, Map.of("proofUploaded", true));
+        return toResponse(saved);
+    }
+
+    /** A volunteer or provider reports a delivery problem. */
+    @Transactional
+    public AllocationResponse reportProblem(String id, String problem, String actorUsername) {
+        if (problem == null || problem.isBlank()) {
+            throw new RuntimeException("A problem description is required");
+        }
+        Allocation allocation = allocationRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Allocation not found"));
+        allocation.setProblemReport(problem.trim());
+        allocation.setUpdatedAt(Instant.now());
+        addHistory(allocation, "PROBLEM_REPORTED", actorUsername);
+        Allocation saved = allocationRepository.save(allocation);
+
+        publishAllocation("DELIVERY_UPDATED", saved, Map.of("problemReported", true));
+        return toResponse(saved);
+    }
+
+    /** The stored allocation record, used by the proof download endpoint. */
+    public Allocation findEntity(String id) {
+        return allocationRepository.findById(id).orElse(null);
+    }
+
+    private void addHistory(Allocation allocation, String status, String actor) {
+        if (allocation.getStatusHistory() == null) {
+            allocation.setStatusHistory(new java.util.ArrayList<>());
+        }
+        allocation.getStatusHistory().add(new Allocation.StatusEvent(status, Instant.now(),
+                actor != null ? actor : "system"));
     }
 
     /** Saves a notification for the request owner. Never blocks the main action. */
@@ -522,6 +651,8 @@ public class ResourceMatchingService {
                 .status(allocation.getStatus().name())
                 .acceptedAt(allocation.getAcceptedAt())
                 .rejectedAt(allocation.getRejectedAt())
+                .pickedUpAt(allocation.getPickedUpAt())
+                .inTransitAt(allocation.getInTransitAt())
                 .dispatchedAt(allocation.getDispatchedAt())
                 .completedAt(allocation.getCompletedAt())
                 .deliveryInstructions(allocation.getDeliveryInstructions())
@@ -529,6 +660,11 @@ public class ResourceMatchingService {
                 .deliveryAddress(allocation.getDeliveryAddress())
                 .notes(allocation.getNotes())
                 .rejectionReason(allocation.getRejectionReason())
+                .proofUrl(allocation.getProofFileName() != null
+                        ? "/api/v1/allocations/" + allocation.getId() + "/proof" : null)
+                .problemReport(allocation.getProblemReport())
+                .statusHistory(allocation.getStatusHistory() != null
+                        ? allocation.getStatusHistory() : java.util.List.of())
                 .build();
     }
 }

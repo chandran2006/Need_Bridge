@@ -39,4 +39,7 @@ public interface RequestRepository extends MongoRepository<Request, String> {
 
     Page<Request> findByStatusAndPriority(Request.RequestStatus status, Request.Priority priority, Pageable pageable);
     Page<Request> findByPriority(Request.Priority priority, Pageable pageable);
+
+    /** Requests the duplicate detector flagged and an administrator has not cleared yet. */
+    Page<Request> findByDuplicateSuspectedTrue(Pageable pageable);
 }

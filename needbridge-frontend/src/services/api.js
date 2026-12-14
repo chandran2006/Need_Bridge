@@ -74,7 +74,7 @@ export const requestAPI = {
   getUrgent: (params) => api.get('/requests/urgent', { params }),
   getUnfulfilled: (params) => api.get('/requests/unfulfilled', { params }),
   getHistory: (id) => api.get(`/requests/${id}/history`),
-  getAvailable: () => api.get('/requests/available'),
+  getAvailable: (params) => api.get('/requests/available', { params }),
   getDeliveries: (id) => api.get(`/requests/${id}/deliveries`),
 };
 
@@ -105,6 +105,24 @@ export const allocationAPI = {
   reject: (id, reason) => api.patch(`/allocations/${id}/reject`, { rejectionReason: reason }),
   dispatch: (id) => api.patch(`/allocations/${id}/dispatch`),
   complete: (id) => api.patch(`/allocations/${id}/complete`),
+  // PICKED_UP and IN_TRANSIT use the same delivery record, with a checked
+  // transition table on the server.
+  updateStatus: (id, status) => api.patch(`/allocations/${id}/status`, { status }),
+  reportProblem: (id, problem) => api.patch(`/allocations/${id}/problem`, { problem }),
+  uploadProof: (id, file) => {
+    const data = new FormData();
+    data.append('file', file);
+    return api.post(`/allocations/${id}/proof`, data, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  },
+  getProof: (id) => api.get(`/allocations/${id}/proof`, { responseType: 'blob' }),
+};
+
+// Provider availability settings
+export const providerAPI = {
+  getSettings: () => api.get('/provider/settings'),
+  updateSettings: (data) => api.put('/provider/settings', data),
 };
 
 // Fulfilment API
@@ -129,6 +147,12 @@ export const adminAPI = {
     api.patch(`/admin/requests/${id}/verify`, reason ? { verified, reason } : { verified }),
   setUserVerification: (id, verified) => api.patch(`/admin/users/${id}/verification`, { verified }),
   reviewDuplicate: (id, decision, notes) => api.patch(`/admin/duplicates/${id}/review`, { decision, notes }),
+  getAllocations: (params) => api.get('/admin/allocations', { params }),
+  getFulfilments: (params) => api.get('/admin/fulfilments', { params }),
+  getDuplicates: (params) => api.get('/admin/duplicates', { params }),
+  dismissDuplicate: (id) => api.post(`/admin/duplicates/${id}/dismiss`),
+  getSettings: () => api.get('/admin/settings'),
+  exportCsv: (resource) => api.get('/admin/export', { params: { resource }, responseType: 'blob' }),
 };
 
 // Notification API

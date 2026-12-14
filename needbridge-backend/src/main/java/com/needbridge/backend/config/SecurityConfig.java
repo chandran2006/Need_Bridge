@@ -26,6 +26,8 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final com.needbridge.backend.security.RateLimitFilter rateLimitFilter;
+    private final com.needbridge.backend.security.SecurityHeadersFilter securityHeadersFilter;
 
     @Bean
     public PasswordEncoder passwordEncoder() {
@@ -61,6 +63,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/admin/**", "/api/v1/admin-auth/**").hasRole("ADMIN")
                         .anyRequest().authenticated()
                 )
+                .addFilterBefore(securityHeadersFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(rateLimitFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();

@@ -155,6 +155,31 @@ public class RequestService {
         }
     }
 
+    /** Distance in metres from the nearest matching stock with coordinates. */
+    private Integer nearestDistance(Request request,
+                                    List<com.needbridge.backend.model.Resource> stock) {
+        if (request.getLocation() == null) return null;
+        double best = Double.MAX_VALUE;
+        for (com.needbridge.backend.model.Resource resource : stock) {
+            if (resource.getLocation() == null) continue;
+            double distance = haversine(
+                    request.getLocation().getX(), request.getLocation().getY(),
+                    resource.getLocation().getX(), resource.getLocation().getY());
+            if (distance < best) best = distance;
+        }
+        return best == Double.MAX_VALUE ? null : (int) Math.round(best);
+    }
+
+    private double haversine(double lon1, double lat1, double lon2, double lat2) {
+        final double radius = 6371000;
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLon = Math.toRadians(lon2 - lon1);
+        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
+                * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+        return radius * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
     /** Same rule the allocation service uses: a blank unit matches anything. */
     private boolean unitCompatible(String resourceUnit, String requirementUnit) {
         if (resourceUnit == null || resourceUnit.isBlank()) return true;
@@ -187,7 +212,24 @@ public class RequestService {
      * phone number or exact coordinates here.
      */
     public List<AvailableRequestResponse> findAvailableForProvider(String providerId) {
+        return findAvailableForProvider(providerId, null);
+    }
+
+    /**
+     * Same feed, with an optional radius in metres. The distance is measured
+     * from the provider's nearest matching stock that has coordinates to the
+     * request location. A request without coordinates is left out when a radius
+     * filter is used, because its distance is unknown.
+     */
+    public List<AvailableRequestResponse> findAvailableForProvider(String providerId, Double maxDistanceMeters) {
         if (providerId == null) return List.of();
+
+        User provider = userRepository.findById(providerId).orElse(null);
+        if (provider != null && provider.getProviderProfile() != null
+                && !provider.getProviderProfile().isAcceptingAllocations()) {
+            // The provider paused new opportunities in its availability settings.
+            return List.of();
+        }
 
         List<com.needbridge.backend.model.Resource> stock = resourceRepository
                 .findByProviderId(providerId, PageRequest.of(0, 500))
@@ -231,6 +273,11 @@ public class RequestService {
             }
             if (matches.isEmpty()) continue;
 
+            Integer distance = nearestDistance(request, stock);
+            if (maxDistanceMeters != null && maxDistanceMeters > 0) {
+                if (distance == null || distance > maxDistanceMeters) continue;
+            }
+
             feed.add(AvailableRequestResponse.builder()
                     .id(request.getId())
                     .title(request.getTitle())
@@ -241,6 +288,7 @@ public class RequestService {
                     .status(request.getStatus())
                     .verificationStatus(request.getVerificationStatus())
                     .createdAt(request.getCreatedAt())
+                    .distanceMeters(distance)
                     .requirements(matches)
                     .build());
         }

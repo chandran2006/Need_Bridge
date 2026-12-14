@@ -180,12 +180,14 @@ public class RequestController {
      */
     @GetMapping("/available")
     @PreAuthorize("hasAnyRole('RESOURCE_PROVIDER','ADMIN')")
-    public ResponseEntity<?> getAvailableRequests(Authentication authentication) {
+    public ResponseEntity<?> getAvailableRequests(Authentication authentication,
+                                                  @RequestParam(required = false) Double maxDistanceMeters) {
         if (authentication == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Not authenticated"));
         User user = getCurrentUser(authentication);
         if (user == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "User not found"));
 
-        List<AvailableRequestResponse> feed = requestService.findAvailableForProvider(user.getId());
+        List<AvailableRequestResponse> feed = requestService.findAvailableForProvider(
+                user.getId(), maxDistanceMeters);
         return ResponseEntity.ok(Map.of(
                 "content", feed,
                 "total_elements", feed.size()));
